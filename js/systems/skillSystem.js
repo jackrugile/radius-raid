@@ -246,23 +246,33 @@ $.skillSystem = {
       const startX = hero.x;
       const startY = hero.y;
       const dashDist = 175;
-      const targetX = Math.max(
+      hero.x = Math.max(
         $.edgeSize + hero.radius + 5,
         Math.min(
           $.ww - $.edgeSize - hero.radius - 5,
           startX + Math.cos(dashDir) * dashDist
         )
       );
-      const targetY = Math.max(
+      hero.y = Math.max(
         $.edgeSize + hero.radius + 5,
         Math.min(
           $.wh - $.edgeSize - hero.radius - 5,
           startY + Math.sin(dashDir) * dashDist
         )
       );
-
-      hero.x = targetX;
-      hero.y = targetY;
+      if ($.mapEngine && $.collision && $.mapEngine.obstacles.length > 0) {
+        $.collision.resolveEntity(hero, hero.radius);
+      }
+      hero.x = Math.max(
+        $.edgeSize + hero.radius + 5,
+        Math.min($.ww - $.edgeSize - hero.radius - 5, hero.x)
+      );
+      hero.y = Math.max(
+        $.edgeSize + hero.radius + 5,
+        Math.min($.wh - $.edgeSize - hero.radius - 5, hero.y)
+      );
+      const targetX = hero.x;
+      const targetY = hero.y;
       hero.vx = Math.cos(dashDir) * hero.vmax * 1.3;
       hero.vy = Math.sin(dashDir) * hero.vmax * 1.3;
       hero.invulnTick = Math.max(hero.invulnTick, 20);
@@ -360,10 +370,12 @@ $.skillSystem = {
         const dy = e.y - hero.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
         if (dist <= novaRadius + e.radius) {
-          const ang = Math.atan2(dy, dx);
-          const push = Math.max(12, 48 * (1 - dist / (novaRadius + 80)));
-          e.x += Math.cos(ang) * push;
-          e.y += Math.sin(ang) * push;
+          if (!e.knockbackImmune && !e.isBoss) {
+            const ang = Math.atan2(dy, dx);
+            const push = Math.max(12, 48 * (1 - dist / (novaRadius + 80)));
+            e.x += Math.cos(ang) * push;
+            e.y += Math.sin(ang) * push;
+          }
           e.receiveDamage(k, dmg, "active_skill");
         }
       }

@@ -257,6 +257,10 @@ $.xpOrbSystem = {
       return;
     }
     const specs = this.getDropSpecs(enemy);
+    const mapMult =
+      $.mapEngine && !enemy.isBoss
+        ? $.mapEngine.getXpMult(enemy.x, enemy.y)
+        : 1;
     for (let i = 0; i < specs.length; i++) {
       const angle = $.util.rand(0, $.tau);
       const spd = $.util.rand(1.2, 3.6);
@@ -264,7 +268,7 @@ $.xpOrbSystem = {
         new $.XpOrb({
           x: enemy.x,
           y: enemy.y,
-          value: specs[i].value,
+          value: specs[i].value * mapMult,
           tier: specs[i].tier,
           vx: Math.cos(angle) * spd,
           vy: Math.sin(angle) * spd,
@@ -291,7 +295,7 @@ $.xpOrbSystem = {
       $.hookBus.emit("onXpCollect", { orb: orb, hero: $.hero });
     }
 
-    $.xp.current += orb.value;
+    $.xp.current += orb.value * (this.valueMult || 1);
     while ($.xp.current >= $.xp.toNext) {
       $.xp.current -= $.xp.toNext;
       $.xp.level++;

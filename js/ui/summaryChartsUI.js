@@ -15,8 +15,18 @@ $.ui.summary = {
 
   playAgain: function () {
     if ($.audio) $.audio.play("click");
-    $.reset();
-    if ($.audio) $.audio.play("levelup");
+    $.startRun($.selectedMapId);
+  },
+
+  /**
+   * Continues the cleared run into endless mode (wave 11+).
+   */
+  continueEndless: function () {
+    if ($.audio) $.audio.play("click");
+    $.runFinalized = true;
+    if ($.waveSystem) {
+      $.waveSystem.startEndless();
+    }
     $.setState("play");
   },
 
@@ -41,8 +51,15 @@ $.ui.summary = {
     const isWin = !!res.victory;
     const heroDef = $.hero && $.hero.baseDef;
     const heroName = heroDef ? heroDef.name : "先锋号";
+    const mapName = $.currentMap ? $.currentMap.name : "深空前哨";
+    const relicCount =
+      $.runMods && Array.isArray($.runMods.relics) ? $.runMods.relics.length : 0;
     const xpLv = $.xp ? $.xp.level : 1;
-    const wave = $.level ? $.level.current + 1 : 1;
+    const wave = $.waveSystem
+      ? $.waveSystem.wave
+      : $.level
+      ? $.level.current + 1
+      : 1;
     const timeStr = $.util.convertTime(($.elapsed * (1000 / 60)) / 1000);
     const totalStardust = $.storage ? $.storage.stardust || 0 : 0;
 
@@ -86,9 +103,11 @@ $.ui.summary = {
           <div class="sum-right">
             <div class="sum-stat-grid">
               <div><span>出击战机</span><b>${heroName}</b></div>
+              <div><span>出击星域</span><b>${mapName}</b></div>
               <div><span>最终得分</span><b>${$.util.commas($.score)}</b></div>
               <div><span>战机等级</span><b>LV ${xpLv}</b></div>
               <div><span>到达波次</span><b>WAVE ${wave}</b></div>
+              <div><span>黑市奇物</span><b>${relicCount} 件</b></div>
               <div><span>击毁敌机</span><b>${$.util.commas($.kills)}</b></div>
               <div><span>存活时长</span><b>${timeStr}</b></div>
               <div><span>总伤害量</span><b>${$.util.commas(Math.round(($.telemetry && $.telemetry.totalDamage) || 0))}</b></div>
@@ -103,7 +122,14 @@ $.ui.summary = {
         </div>
 
         <div class="sum-footer">
-          <button class="rr-btn sum-btn-primary" id="sum-btn-again">再来一局 [ENTER]</button>
+          ${
+            res.canEndless
+              ? `<button class="rr-btn sum-btn-primary" id="sum-btn-endless">进入无尽模式</button>`
+              : ""
+          }
+          <button class="rr-btn ${
+            res.canEndless ? "" : "sum-btn-primary"
+          }" id="sum-btn-again">再来一局 [ENTER]</button>
           <button class="rr-btn" id="sum-btn-hero">更换战机</button>
           <button class="rr-btn" id="sum-btn-menu">返回菜单 [ESC]</button>
         </div>
@@ -130,6 +156,9 @@ $.ui.summary = {
 
     const againBtn = root.querySelector("#sum-btn-again");
     if (againBtn) againBtn.addEventListener("click", () => this.playAgain());
+    const endlessBtn = root.querySelector("#sum-btn-endless");
+    if (endlessBtn)
+      endlessBtn.addEventListener("click", () => this.continueEndless());
     const heroBtn = root.querySelector("#sum-btn-hero");
     if (heroBtn) heroBtn.addEventListener("click", () => this.changeHero());
     const menuBtn = root.querySelector("#sum-btn-menu");

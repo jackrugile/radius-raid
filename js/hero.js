@@ -8,8 +8,10 @@ $.Hero = function (heroDef) {
     $.Hero.DEFAULT_DEF;
   this.baseDef = def;
 
-  this.x = $.ww / 2;
-  this.y = $.wh / 2;
+  const spawn =
+    ($.currentMap && $.currentMap.heroSpawn) || { x: $.ww / 2, y: $.wh / 2 };
+  this.x = spawn.x;
+  this.y = spawn.y;
   this.vx = 0;
   this.vy = 0;
   this.vmax = def.stats.vmax;
@@ -231,21 +233,27 @@ $.Hero.prototype.update = function () {
   /*==============================================================================
   Apply Forces
   ==============================================================================*/
+  const boostMult =
+    $.mapEngine && $.mapEngine.heroBoostTick > 0
+      ? $.mapEngine.heroBoostMult
+      : 1;
+  const vmaxEff = this.vmax * boostMult;
+
   if (moveVec.x !== 0) {
     this.vx += moveVec.x * this.accel * $.dt;
-    if (this.vx < -this.vmax) {
-      this.vx = -this.vmax;
-    } else if (this.vx > this.vmax) {
-      this.vx = this.vmax;
+    if (this.vx < -vmaxEff) {
+      this.vx = -vmaxEff;
+    } else if (this.vx > vmaxEff) {
+      this.vx = vmaxEff;
     }
   }
 
   if (moveVec.y !== 0) {
     this.vy += moveVec.y * this.accel * $.dt;
-    if (this.vy < -this.vmax) {
-      this.vy = -this.vmax;
-    } else if (this.vy > this.vmax) {
-      this.vy = this.vmax;
+    if (this.vy < -vmaxEff) {
+      this.vy = -vmaxEff;
+    } else if (this.vy > vmaxEff) {
+      this.vy = vmaxEff;
     }
   }
 
@@ -254,6 +262,13 @@ $.Hero.prototype.update = function () {
 
   this.x += this.vx * $.dt;
   this.y += this.vy * $.dt;
+
+  /*==============================================================================
+  Terrain Collision (Slide Along Obstacles)
+  ==============================================================================*/
+  if ($.mapEngine && $.collision && $.mapEngine.obstacles.length > 0) {
+    $.collision.resolveEntity(this, this.radius);
+  }
 
   /*==============================================================================
   Lock Bounds

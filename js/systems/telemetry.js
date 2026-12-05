@@ -11,6 +11,7 @@ $.telemetry = {
     split_bullet: { label: "棱镜分裂", color: "#5cffb0" },
     emp_shockwave: { label: "电磁脉冲", color: "#76a8ff" },
     burn_dot: { label: "灼烧伤害", color: "#ff4848" },
+    environment: { label: "环境伤害", color: "#ff9d5c" },
   },
 
   reset: function () {

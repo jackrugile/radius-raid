@@ -110,3 +110,58 @@ $.clearStorage = function () {
   localStorage.removeObject("radiusraid");
   $.setupStorage();
 };
+
+/*==============================================================================
+Map Unlock Helpers (Dual Track: Clear Previous Sector OR Pay Stardust)
+==============================================================================*/
+$.isMapCleared = function (mapId) {
+  return !!(
+    $.storage &&
+    $.storage.records &&
+    $.storage.records[mapId] &&
+    $.storage.records[mapId].cleared
+  );
+};
+
+$.isMapUnlocked = function (mapId) {
+  const def = $.definitions.maps && $.definitions.maps[mapId];
+  if (!def || !$.storage) {
+    return false;
+  }
+  if (!Array.isArray($.storage.unlockedMaps)) {
+    $.storage.unlockedMaps = ["sector_01"];
+  }
+  if ($.storage.unlockedMaps.indexOf(mapId) !== -1) {
+    return true;
+  }
+  const prev = def.unlock && def.unlock.clearPrev;
+  return !!(prev && $.isMapCleared(prev));
+};
+
+$.unlockMap = function (mapId) {
+  if (!$.storage) {
+    return;
+  }
+  if (!Array.isArray($.storage.unlockedMaps)) {
+    $.storage.unlockedMaps = ["sector_01"];
+  }
+  if ($.storage.unlockedMaps.indexOf(mapId) === -1) {
+    $.storage.unlockedMaps.push(mapId);
+    $.updateStorage();
+  }
+};
+
+$.buyMap = function (mapId) {
+  const def = $.definitions.maps && $.definitions.maps[mapId];
+  if (!def || !$.storage || $.isMapUnlocked(mapId)) {
+    return false;
+  }
+  const cost = (def.unlock && def.unlock.cost) || 0;
+  if (($.storage.stardust || 0) < cost) {
+    return false;
+  }
+  $.storage.stardust -= cost;
+  $.unlockMap(mapId);
+  $.updateStorage();
+  return true;
+};

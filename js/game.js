@@ -68,6 +68,7 @@ $.init = function () {
       k3: 0,
       k4: 0,
       k5: 0,
+      k6: 0,
     },
     pressed: {
       up: 0,
@@ -89,6 +90,7 @@ $.init = function () {
       k3: 0,
       k4: 0,
       k5: 0,
+      k6: 0,
     },
   };
   $.okeys = {};
@@ -160,16 +162,31 @@ $.init = function () {
 
   $.edgeSize = 50;
 
+  $.selectedMapId =
+    ($.storage && $.storage.lastSelectedMap) || "sector_01";
+  $.runMods = {
+    enemySpeedBonus: 1,
+    xpMult: 1,
+    waveStardustBonus: 0,
+    bonusStardust: 0,
+    relics: [],
+  };
+  if ($.mapEngine) {
+    $.mapEngine.load($.selectedMapId);
+  }
+
   if ($.ui && $.ui.overlay) {
     $.ui.overlay.init();
   }
   $.resizecb();
   $.bindEvents();
   $.setupStates();
-  $.renderBackground1();
-  $.renderBackground2();
-  $.renderBackground3();
-  $.renderBackground4();
+  if (!$.mapEngine) {
+    $.renderBackground1();
+    $.renderBackground2();
+    $.renderBackground3();
+    $.renderBackground4();
+  }
   $.setState("menu");
   $.loop();
 };
@@ -214,6 +231,8 @@ $.reset = function () {
   $.activeAffixes = [];
   $.dynamicBuffs = [];
   $._runEnemyKills = {};
+  $.runFinalized = false;
+  $._settledRun = null;
   if ($.hookBus) {
     $.hookBus.clear();
   }
@@ -263,17 +282,59 @@ $.reset = function () {
     $.Hero.DEFAULT_DEF;
   $.hero = new $.Hero(heroDef);
 
-  $.levelPops.push(
-    new $.LevelPop({
-      level: 1,
-    })
-  );
+  $.runMods = {
+    enemySpeedBonus: 1,
+    xpMult: 1,
+    waveStardustBonus: 0,
+    bonusStardust: 0,
+    relics: [],
+  };
+  if ($.xpOrbSystem) {
+    $.xpOrbSystem.valueMult = 1;
+  }
+  if ($.bossSystem) {
+    $.bossSystem.reset();
+  }
+  if ($.mapEngine) {
+    $.mapEngine.buildRuntime();
+  }
+  if ($.waveSystem) {
+    $.waveSystem.reset();
+  }
+};
+
+/*==============================================================================
+Start Run (Map Selection -> Fresh Run)
+==============================================================================*/
+$.startRun = function (mapId) {
+  $.selectedMapId = mapId || $.selectedMapId || "sector_01";
+  if ($.storage) {
+    $.storage.lastSelectedMap = $.selectedMapId;
+    $.updateStorage();
+  }
+  if ($.mapEngine) {
+    $.mapEngine.load($.selectedMapId);
+  }
+  $.reset();
+  if ($.audio) {
+    $.audio.play("levelup");
+  }
+  $.setState("play");
 };
 
 /*==============================================================================
 Render Backgrounds
 ==============================================================================*/
 $.renderBackground1 = function () {
+  $.ctxbg1.clearRect(0, 0, $.cbg1.width, $.cbg1.height);
+  const th = $.mapTheme || {
+    coreHue: 0,
+    coreSaturation: 0,
+    coreLightness: 100,
+    coreAlpha: 0.1,
+    starHue: 0,
+    starSaturation: 0,
+  };
   let gradient = $.ctxbg1.createRadialGradient(
     $.cbg1.width / 2,
     $.cbg1.height / 2,
@@ -282,8 +343,14 @@ $.renderBackground1 = function () {
     $.cbg1.height / 2,
     $.cbg1.height
   );
-  gradient.addColorStop(0, "hsla(0, 0%, 100%, 0.1)");
-  gradient.addColorStop(0.65, "hsla(0, 0%, 100%, 0)");
+  gradient.addColorStop(
+    0,
+    `hsla(${th.coreHue}, ${th.coreSaturation}%, ${th.coreLightness}%, ${th.coreAlpha})`
+  );
+  gradient.addColorStop(
+    0.65,
+    `hsla(${th.coreHue}, ${th.coreSaturation}%, ${th.coreLightness}%, 0)`
+  );
   $.ctxbg1.fillStyle = gradient;
   $.ctxbg1.fillRect(0, 0, $.cbg1.width, $.cbg1.height);
 
@@ -294,7 +361,10 @@ $.renderBackground1 = function () {
       $.util.rand(0, $.cbg1.width),
       $.util.rand(0, $.cbg1.height),
       $.util.rand(0.2, 0.5),
-      "hsla(0, 0%, 100%, " + $.util.rand(0.05, 0.2) + ")"
+      `hsla(${th.starHue}, ${th.starSaturation}%, 100%, ${$.util.rand(
+        0.05,
+        0.2
+      )})`
     );
   }
 
@@ -305,12 +375,17 @@ $.renderBackground1 = function () {
       $.util.rand(0, $.cbg1.width),
       $.util.rand(0, $.cbg1.height),
       $.util.rand(0.1, 0.8),
-      "hsla(0, 0%, 100%, " + $.util.rand(0.05, 0.5) + ")"
+      `hsla(${th.starHue}, ${th.starSaturation}%, 100%, ${$.util.rand(
+        0.05,
+        0.5
+      )})`
     );
   }
 };
 
 $.renderBackground2 = function () {
+  $.ctxbg2.clearRect(0, 0, $.cbg2.width, $.cbg2.height);
+  const th = $.mapTheme || { starHue: 0, starSaturation: 0 };
   let i = 80;
   while (i--) {
     $.util.fillCircle(
@@ -318,12 +393,17 @@ $.renderBackground2 = function () {
       $.util.rand(0, $.cbg2.width),
       $.util.rand(0, $.cbg2.height),
       $.util.rand(1, 2),
-      "hsla(0, 0%, 100%, " + $.util.rand(0.05, 0.15) + ")"
+      `hsla(${th.starHue}, ${th.starSaturation}%, 100%, ${$.util.rand(
+        0.05,
+        0.15
+      )})`
     );
   }
 };
 
 $.renderBackground3 = function () {
+  $.ctxbg3.clearRect(0, 0, $.cbg3.width, $.cbg3.height);
+  const th = $.mapTheme || { starHue: 0, starSaturation: 0 };
   let i = 40;
   while (i--) {
     $.util.fillCircle(
@@ -331,14 +411,19 @@ $.renderBackground3 = function () {
       $.util.rand(0, $.cbg3.width),
       $.util.rand(0, $.cbg3.height),
       $.util.rand(1, 2.5),
-      "hsla(0, 0%, 100%, " + $.util.rand(0.05, 0.1) + ")"
+      `hsla(${th.starHue}, ${th.starSaturation}%, 100%, ${$.util.rand(
+        0.05,
+        0.1
+      )})`
     );
   }
 };
 
 $.renderBackground4 = function () {
+  $.ctxbg4.clearRect(0, 0, $.cbg4.width, $.cbg4.height);
+  const th = $.mapTheme || { gridHue: 0, gridAlpha: 0.05 };
   let size = $.edgeSize;
-  $.ctxbg4.fillStyle = "hsla(0, 0%, 50%, 0.05)";
+  $.ctxbg4.fillStyle = `hsla(${th.gridHue}, 60%, 50%, ${th.gridAlpha})`;
   let i = Math.round($.cbg4.height / size);
   while (i--) {
     $.ctxbg4.fillRect(0, i * size + 25, $.cbg4.width, 1);
@@ -675,12 +760,17 @@ $.renderInterface = function () {
   $.ctxmg.fillStyle = "hsla(46, 100%, 80%, 1)";
   $.ctxmg.fillRect(xpBar.x, xpBar.y, xpRatio * xpBar.width, xpBar.height / 2);
 
+  const waveRatio = $.waveSystem ? $.waveSystem.getProgress() : 0;
+  const isBossWave = $.waveSystem ? $.waveSystem.bossWave : false;
+
   $.ctxmg.beginPath();
   let progressText = $.text({
     ctx: $.ctxmg,
     x: xpBar.x + xpBar.width + 18,
     y: 20,
-    text: `W${$.util.pad($.level.current + 1, 2)}`,
+    text: isBossWave
+      ? "BOSS"
+      : `W${$.util.pad($.waveSystem ? $.waveSystem.wave : 1, 2)}`,
     hspacing: 1,
     vspacing: 1,
     halign: "top",
@@ -689,7 +779,9 @@ $.renderInterface = function () {
     snap: 1,
     render: 1,
   });
-  $.ctxmg.fillStyle = "hsla(0, 0%, 100%, 0.5)";
+  $.ctxmg.fillStyle = isBossWave
+    ? "hsla(0, 100%, 65%, 0.95)"
+    : "hsla(0, 0%, 100%, 0.5)";
   $.ctxmg.fill();
   let progressBar = {
     x: progressText.ex + 8,
@@ -711,40 +803,90 @@ $.renderInterface = function () {
     progressBar.width,
     progressBar.height / 2
   );
-  $.ctxmg.fillStyle = "hsla(0, 0%, 50%, 1)";
+  $.ctxmg.fillStyle = isBossWave
+    ? "hsla(0, 100%, 55%, 1)"
+    : "hsla(0, 0%, 50%, 1)";
   $.ctxmg.fillRect(
     progressBar.x,
     progressBar.y,
-    ($.level.kills / $.level.killsToLevel) * progressBar.width,
+    waveRatio * progressBar.width,
     progressBar.height
   );
   $.ctxmg.fillStyle = "hsla(0, 0%, 100%, 1)";
   $.ctxmg.fillRect(
     progressBar.x,
     progressBar.y,
-    ($.level.kills / $.level.killsToLevel) * progressBar.width,
+    waveRatio * progressBar.width,
     progressBar.height / 2
   );
 
-  if ($.level.kills == $.level.killsToLevel) {
-    $.particleEmitters.push(
-      new $.ParticleEmitter({
-        x: progressBar.x + progressBar.width,
-        y: progressBar.y,
-        count: 30,
-        spawnRange: 5,
-        friction: 0.95,
-        minSpeed: 2,
-        maxSpeed: 25,
-        minDirection: 0,
-        minDirection: $.pi / 2 - $.pi / 4,
-        maxDirection: $.pi / 2 + $.pi / 4,
-        hue: 0,
-        saturation: 0,
-        offsetScreen: true,
-        offsetRumble: true,
-      })
-    );
+  /*==============================================================================
+  Wave Banner
+  ==============================================================================*/
+  const banner = $.waveSystem ? $.waveSystem.banner : null;
+  if (banner) {
+    const fade =
+      banner.tick < 20
+        ? banner.tick / 20
+        : banner.tick > banner.tickMax - 30
+        ? Math.max(0, (banner.tickMax - banner.tick) / 30)
+        : 1;
+    const scale = banner.text === "WARNING" ? 8 : 6;
+    $.ctxmg.beginPath();
+    $.text({
+      ctx: $.ctxmg,
+      x: $.cw / 2,
+      y: $.ch / 2 - 60,
+      text: banner.text,
+      hspacing: 3,
+      vspacing: 1,
+      halign: "center",
+      valign: "bottom",
+      scale: scale,
+      snap: 1,
+      render: 1,
+    });
+    $.ctxmg.fillStyle = banner.color;
+    $.ctxmg.globalAlpha = fade;
+    $.ctxmg.fill();
+    $.ctxmg.globalAlpha = 1;
+  }
+
+  /*==============================================================================
+  Boss Health Bar
+  ==============================================================================*/
+  const boss = $.bossSystem ? $.bossSystem.boss : null;
+  if (boss && boss.life > 0) {
+    const bw = Math.min(420, $.cw - 260);
+    const bx = $.cw / 2 - bw / 2;
+    const by = $.ch - 44;
+    $.ctxmg.beginPath();
+    $.text({
+      ctx: $.ctxmg,
+      x: $.cw / 2,
+      y: by - 6,
+      text: boss.def.enName,
+      hspacing: 1,
+      vspacing: 0,
+      halign: "center",
+      valign: "bottom",
+      scale: 2,
+      snap: 1,
+      render: 1,
+    });
+    $.ctxmg.fillStyle = boss.phase === 2 ? "#ff5c6c" : "#ffffff";
+    $.ctxmg.fill();
+
+    $.ctxmg.fillStyle = "hsla(0, 0%, 0%, 0.8)";
+    $.ctxmg.fillRect(bx, by, bw, 10);
+    const ratio = Math.max(0, Math.min(1, boss.life / boss.lifeMax));
+    $.ctxmg.fillStyle = `hsla(${ratio * 20}, 100%, 55%, 1)`;
+    $.ctxmg.fillRect(bx, by, bw * ratio, 10);
+    $.ctxmg.fillStyle = "hsla(0, 0%, 100%, 0.35)";
+    $.ctxmg.fillRect(bx, by, bw * ratio, 4);
+    $.ctxmg.strokeStyle = "hsla(0, 0%, 100%, 0.4)";
+    $.ctxmg.lineWidth = 1;
+    $.ctxmg.strokeRect(bx - 0.5, by - 0.5, bw + 1, 11);
   }
 
   /*==============================================================================
@@ -923,6 +1065,10 @@ $.renderMinimap = function () {
   $.ctxmg.fillStyle = $.minimap.color;
   $.ctxmg.fillRect($.minimap.x, $.minimap.y, $.minimap.width, $.minimap.height);
 
+  if ($.mapEngine) {
+    $.mapEngine.renderMinimap($.ctxmg);
+  }
+
   $.ctxmg.fillStyle = "hsla(0, 0%, 100%, 0.1)";
   $.ctxmg.fillRect(
     $.minimap.x + -$.screen.x * $.minimap.scale,
@@ -951,6 +1097,18 @@ $.renderMinimap = function () {
   }
   $.ctxmg.fillStyle = "hsl(0, 100%, 60%)";
   $.ctxmg.fill();
+
+  // Boss marker
+  const mmBoss = $.bossSystem ? $.bossSystem.boss : null;
+  if (mmBoss) {
+    $.util.fillCircle(
+      $.ctxmg,
+      $.minimap.x + mmBoss.x * $.minimap.scale,
+      $.minimap.y + mmBoss.y * $.minimap.scale,
+      3.5,
+      "hsl(0, 100%, 70%)"
+    );
+  }
 
   $.ctxmg.beginPath();
   for (let i = 0; i < $.bullets.length; i++) {
@@ -1009,33 +1167,62 @@ $.getSpawnCoordinates = function (radius) {
   return { x: x, y: y, start: start };
 };
 
-$.spawnEnemy = function (type) {
+$.spawnEnemy = function (type, opts) {
   let params = Object.assign({}, $.definitions.enemies[type]);
+
+  // Balance extension table (contact damage / score value / names)
+  const ext = ($.definitions.enemyExt || [])[type];
+  if (ext) {
+    params.contactDamage = ext.contactDamage;
+    params.value = ext.value;
+    params.name = ext.name;
+    params.enName = ext.enName;
+    if (ext.ghost) {
+      params.ghost = true;
+    }
+  }
+
   let coordinates = $.getSpawnCoordinates(params.radius);
   params.x = coordinates.x;
   params.y = coordinates.y;
   params.start = coordinates.start;
   params.type = type;
-  return new $.Enemy(params);
-};
 
-$.spawnEnemies = function () {
-  for (let i = 0; i < $.level.distributionCount; i++) {
-    let timeCheck = $.level.distribution[i].time;
-    if ($.levelDiffOffset > 0) {
-      timeCheck = Math.max(1, timeCheck - $.levelDiffOffset * 2);
-    }
-    let timeDiff = Date.now() - $.level.distribution[i].lastSpawn;
-    let timeCheckNormalized = timeCheck * (1000 / 60);
-    let timeOverflow = Math.min(
-      timeCheckNormalized,
-      timeDiff - timeCheckNormalized
-    );
-    if (timeDiff >= timeCheckNormalized) {
-      $.level.distribution[i].lastSpawn = Date.now() - timeOverflow;
-      $.enemies.push($.spawnEnemy(i));
+  // Wave scaling (HP / speed)
+  if ($.waveSystem) {
+    const def = $.waveSystem.getDef($.waveSystem.wave);
+    const speedBonus = ($.runMods && $.runMods.enemySpeedBonus) || 1;
+    params.life = (params.life || 1) * (def.hpMult || 1);
+    params.speed = (params.speed || 1) * (def.speedMult || 1) * speedBonus;
+  }
+
+  // Elite mutation
+  if (opts && opts.elite && $.definitions.eliteAffixes) {
+    const base = $.definitions.eliteBase;
+    const afx = $.definitions.eliteAffixes[opts.elite];
+    if (afx) {
+      params.isElite = true;
+      params.eliteAffix = opts.elite;
+      params.eliteHue = afx.hue;
+      params.life *= base.lifeMult;
+      params.radius *= base.radiusMult;
+      params.contactDamage = Math.round(
+        (params.contactDamage || 10) * base.contactDamageMult
+      );
+      params.value = Math.round(params.value * base.valueMult);
+      if (afx.speedMult) {
+        params.speed *= afx.speedMult;
+      }
+      if (afx.shieldRatio) {
+        params.shieldMax = params.life * afx.shieldRatio;
+      }
+      if (afx.deathSpawns) {
+        params.eliteDeathSpawns = afx.deathSpawns;
+      }
     }
   }
+
+  return new $.Enemy(params);
 };
 
 /*==============================================================================
@@ -1123,7 +1310,7 @@ $.keydowncb = function (e) {
   if (code === 9) {
     $.keys.state.tab = 1;
   }
-  if (code >= 49 && code <= 53) {
+  if (code >= 49 && code <= 54) {
     $.keys.state["k" + (code - 48)] = 1;
   }
 };
@@ -1172,7 +1359,7 @@ $.keyupcb = function (e) {
   if (code === 9) {
     $.keys.state.tab = 0;
   }
-  if (code >= 49 && code <= 53) {
+  if (code >= 49 && code <= 54) {
     $.keys.state["k" + (code - 48)] = 0;
   }
 };
@@ -1290,18 +1477,19 @@ $.updateScreen = function () {
   }
 
   // animate background canvases
+  const halfW = Math.max(1, ($.ww - $.cw) / 2);
+  const halfH = Math.max(1, ($.wh - $.ch) / 2);
   let bgs = [$.cbg1, $.cbg2, $.cbg3, $.cbg4];
   for (let i = 0; i < bgs.length; i++) {
     let bg = bgs[i];
     bg.style.transform = `translate3d(${
       -((bg.width - $.cw) / 2) - // half the difference from bg to viewport
       ((bg.width - $.cw) / 2) * // half the diff again, modified by a percentage below
-        ((-$.screen.x - ($.ww - $.cw) / 2) / (($.ww - $.cw) / 2)) - // viewport offset applied to bg
+        ((-$.screen.x - halfW) / halfW) - // viewport offset applied to bg
       $.rumble.x
     }px, ${
       -((bg.height - $.ch) / 2) -
-      ((bg.height - $.ch) / 2) *
-        ((-$.screen.y - ($.wh - $.ch) / 2) / (($.wh - $.ch) / 2)) -
+      ((bg.height - $.ch) / 2) * ((-$.screen.y - halfH) / halfH) -
       $.rumble.y
     }px, 0)`;
   }
@@ -1327,28 +1515,7 @@ $.resumeClock = function () {
 };
 
 $.updateLevel = function () {
-  if ($.level.kills >= $.level.killsToLevel) {
-    if ($.level.current + 1 < $.levelCount) {
-      $.level.current++;
-      $.level.kills = 0;
-      $.level.killsToLevel = $.definitions.levels[$.level.current].killsToLevel;
-      $.level.distribution = $.definitions.levels[
-        $.level.current
-      ].distribution.map((d) =>
-        Object.assign({}, d, { lastSpawn: Date.now() })
-      );
-      $.level.distributionCount = $.level.distribution.length;
-    } else {
-      $.level.current++;
-      $.level.kills = 0;
-    }
-    $.levelDiffOffset = $.level.current + 1 - $.levelCount;
-    $.levelPops.push(
-      new $.LevelPop({
-        level: $.level.current + 1,
-      })
-    );
-  }
+  // Wave progression is now time-based and handled by $.waveSystem
 };
 
 $.updatePowerupTimers = function () {
@@ -1389,11 +1556,14 @@ $.updatePowerupTimers = function () {
   }
 };
 
-$.spawnPowerup = function (x, y) {
+$.spawnPowerup = function (x, y, chanceOverride) {
   let maxPowerups = 10;
   let chance = 0.1;
   if ($.affixEngine) {
     chance += $.affixEngine.getStacks("magnet_field") * 0.03;
+  }
+  if (typeof chanceOverride === "number") {
+    chance = chanceOverride;
   }
   let totalPowerupsActive = $.powerupTimers.reduce((acc, curr) => {
     return acc + (curr > 0 ? 1 : 0);
@@ -1429,6 +1599,130 @@ $.updateAndRenderButtons = function () {
 };
 
 /*==============================================================================
+Finalize Run (Rewards, Records, Unlocks, Run History)
+==============================================================================*/
+$.finalizeRun = function (isVictory) {
+  if ($.telemetry) {
+    $.telemetry.finalize();
+  }
+
+  const mapId = ($.currentMap && $.currentMap.id) || "sector_01";
+  const mapRules = ($.currentMap && $.currentMap.rules) || {};
+  const wave = $.waveSystem ? $.waveSystem.wave : $.level.current + 1;
+  const bonusMult =
+    1 +
+    (($.storage.metaUpgrades && $.storage.metaUpgrades.stardustBonus) || 0) *
+      0.1;
+
+  let baseStardust = Math.floor($.score / 120) + wave * 5;
+  baseStardust += ($.runMods && $.runMods.bonusStardust) || 0;
+  const runEarned = Math.round(
+    baseStardust * bonusMult * (mapRules.stardustMult || 1)
+  );
+
+  const prev = $._settledRun;
+  let earned = prev ? Math.max(0, runEarned - prev.runEarned) : runEarned;
+
+  if (isVictory) {
+    if (!$.isMapCleared(mapId)) {
+      earned += ($.currentMap && $.currentMap.firstClearBonus) || 0;
+    }
+    const order = $.definitions.mapOrder || [];
+    const nextId = order[order.indexOf(mapId) + 1];
+    if (nextId) {
+      $.unlockMap(nextId);
+    }
+  }
+
+  $.storage.stardust = ($.storage.stardust || 0) + earned;
+
+  if (!$.storage.records) {
+    $.storage.records = {};
+  }
+  const rec = $.storage.records[mapId] || {};
+  rec.cleared = rec.cleared || !!isVictory;
+  rec.bestWave = Math.max(rec.bestWave || 0, wave);
+  rec.bestScore = Math.max(rec.bestScore || 0, $.score);
+  $.storage.records[mapId] = rec;
+
+  const deltaKills = prev ? Math.max(0, $.kills - prev.kills) : $.kills;
+  const deltaBullets = prev
+    ? Math.max(0, $.bulletsFired - prev.bullets)
+    : $.bulletsFired;
+  const deltaPowerups = prev
+    ? Math.max(0, $.powerupsCollected - prev.powerups)
+    : $.powerupsCollected;
+  const curElapsed = Math.floor($.elapsed);
+  const deltaElapsed = prev
+    ? Math.max(0, curElapsed - prev.elapsed)
+    : curElapsed;
+
+  $.storage["score"] = Math.max($.storage["score"], $.score);
+  $.storage["level"] = Math.max($.storage["level"], wave - 1);
+  if (!prev) {
+    $.storage["rounds"] += 1;
+  }
+  $.storage["kills"] += deltaKills;
+  $.storage["bullets"] += deltaBullets;
+  $.storage["powerups"] += deltaPowerups;
+  $.storage["time"] += deltaElapsed;
+
+  if ($.storage.codex && $._runEnemyKills) {
+    const ek = $.storage.codex.enemyKills || {};
+    const prevEk = prev && prev.enemyKills ? prev.enemyKills : {};
+    for (let k in $._runEnemyKills) {
+      const d = Math.max(0, ($._runEnemyKills[k] || 0) - (prevEk[k] || 0));
+      if (d > 0) {
+        ek[k] = (ek[k] || 0) + d;
+      }
+    }
+    $.storage.codex.enemyKills = ek;
+  }
+
+  if (!Array.isArray($.storage.runHistory)) {
+    $.storage.runHistory = [];
+  }
+  const entry = {
+    date: Date.now(),
+    heroId: $.selectedHeroId || "vanguard",
+    mapId: mapId,
+    score: $.score,
+    wave: wave,
+    xpLevel: $.xp ? $.xp.level : 1,
+    kills: $.kills,
+    durationSec: Math.round(($.elapsed * (1000 / 60)) / 1000),
+    victory: !!(isVictory || (prev && prev.wasVictory)),
+  };
+  if (prev && $.storage.runHistory.length > 0) {
+    $.storage.runHistory[0] = entry;
+  } else {
+    $.storage.runHistory.unshift(entry);
+    if ($.storage.runHistory.length > 10) {
+      $.storage.runHistory.length = 10;
+    }
+  }
+
+  const ekSnap = {};
+  if ($._runEnemyKills) {
+    for (let k in $._runEnemyKills) {
+      ekSnap[k] = $._runEnemyKills[k];
+    }
+  }
+  $._settledRun = {
+    runEarned: runEarned,
+    kills: $.kills,
+    bullets: $.bulletsFired,
+    powerups: $.powerupsCollected,
+    elapsed: curElapsed,
+    enemyKills: ekSnap,
+    wasVictory: entry.victory,
+  };
+
+  $.updateStorage();
+  return earned;
+};
+
+/*==============================================================================
 States
 ==============================================================================*/
 $.setState = function (state) {
@@ -1442,12 +1736,20 @@ $.setState = function (state) {
   if ($.ui && $.ui.heroSelect && state !== "hero_select") {
     $.ui.heroSelect.close();
   }
+  if ($.ui && $.ui.mapSelect && state !== "map_select") {
+    $.ui.mapSelect.close();
+  }
+  if ($.ui && $.ui.market && state !== "black_market") {
+    $.ui.market.close();
+  }
   if (
     $.ui &&
     $.ui.overlay &&
     state !== "hero_select" &&
     state !== "map_select" &&
     state !== "affix_draft" &&
+    state !== "black_market" &&
+    state !== "victory" &&
     state !== "gameover" &&
     state !== "codex" &&
     state !== "armory"
@@ -1507,6 +1809,27 @@ $.setState = function (state) {
     $.mouse.down = 0;
     if ($.ui && $.ui.heroSelect) {
       $.ui.heroSelect.open();
+    }
+  }
+
+  if (state == "map_select") {
+    $.mouse.down = 0;
+    if ($.ui && $.ui.mapSelect) {
+      $.ui.mapSelect.open();
+    }
+  }
+
+  if (state == "black_market") {
+    $.pauseClock();
+    for (let k in $.keys.state) {
+      $.keys.state[k] = 0;
+    }
+    if ($.touchInput) {
+      $.touchInput.reset();
+    }
+    $.screenshot = $.ctxmg.getImageData(0, 0, $.cw, $.ch);
+    if ($.ui && $.ui.market) {
+      $.ui.market.open();
     }
   }
 
@@ -1641,61 +1964,26 @@ $.setState = function (state) {
 
   if (state == "gameover") {
     $.mouse.down = 0;
-    if ($.telemetry) {
-      $.telemetry.finalize();
-    }
-
     $.screenshot = $.ctxmg.getImageData(0, 0, $.cw, $.ch);
-
-    const bonusMult =
-      1 +
-      (($.storage.metaUpgrades && $.storage.metaUpgrades.stardustBonus) || 0) *
-        0.1;
-    const earnedStardust = Math.round(
-      (Math.floor($.score / 120) + ($.level.current + 1) * 5) * bonusMult
-    );
-    $.storage.stardust = ($.storage.stardust || 0) + earnedStardust;
-
-    $.storage["score"] = Math.max($.storage["score"], $.score);
-    $.storage["level"] = Math.max($.storage["level"], $.level.current);
-    $.storage["rounds"] += 1;
-    $.storage["kills"] += $.kills;
-    $.storage["bullets"] += $.bulletsFired;
-    $.storage["powerups"] += $.powerupsCollected;
-    $.storage["time"] += Math.floor($.elapsed);
-
-    if ($.storage.codex && $._runEnemyKills) {
-      const ek = $.storage.codex.enemyKills || {};
-      for (let k in $._runEnemyKills) {
-        ek[k] = (ek[k] || 0) + $._runEnemyKills[k];
-      }
-      $.storage.codex.enemyKills = ek;
-    }
-
-    if (!Array.isArray($.storage.runHistory)) {
-      $.storage.runHistory = [];
-    }
-    $.storage.runHistory.unshift({
-      date: Date.now(),
-      heroId: $.selectedHeroId || "vanguard",
-      mapId: ($.currentMap && $.currentMap.id) || "sector_01",
-      score: $.score,
-      wave: $.level.current + 1,
-      xpLevel: $.xp ? $.xp.level : 1,
-      kills: $.kills,
-      durationSec: Math.round(($.elapsed * (1000 / 60)) / 1000),
-      victory: false,
-    });
-    if ($.storage.runHistory.length > 10) {
-      $.storage.runHistory.length = 10;
-    }
-
-    $.updateStorage();
-
+    $.runFinalized = false;
+    const earnedStardust = $.finalizeRun(false);
     if ($.ui && $.ui.summary) {
       $.ui.summary.open({
         victory: false,
         earnedStardust: earnedStardust,
+      });
+    }
+  }
+
+  if (state == "victory") {
+    $.mouse.down = 0;
+    $.screenshot = $.ctxmg.getImageData(0, 0, $.cw, $.ch);
+    const earnedStardust = $.finalizeRun(true);
+    if ($.ui && $.ui.summary) {
+      $.ui.summary.open({
+        victory: true,
+        earnedStardust: earnedStardust,
+        canEndless: true,
       });
     }
   }
@@ -1791,6 +2079,68 @@ $.setupStates = function () {
     }
     if ($.keys.pressed.esc) {
       $.setState("menu");
+    }
+  };
+
+  $.states["map_select"] = function () {
+    $.clearScreen();
+    $.updateScreen();
+
+    const order = $.definitions.mapOrder || [];
+    for (let idx = 0; idx < order.length; idx++) {
+      if ($.keys.pressed["k" + (idx + 1)] && $.ui && $.ui.mapSelect) {
+        $.ui.mapSelect.selectMap(order[idx]);
+      }
+    }
+    if ($.keys.pressed.up && $.ui && $.ui.mapSelect && order.length > 0) {
+      const curIdx = order.indexOf($.ui.mapSelect._selectedId);
+      const nextIdx = (curIdx - 1 + order.length) % order.length;
+      $.ui.mapSelect.selectMap(order[nextIdx]);
+    } else if (
+      $.keys.pressed.down &&
+      $.ui &&
+      $.ui.mapSelect &&
+      order.length > 0
+    ) {
+      const curIdx = order.indexOf($.ui.mapSelect._selectedId);
+      const nextIdx = (curIdx + 1) % order.length;
+      $.ui.mapSelect.selectMap(order[nextIdx]);
+    }
+    if ($.keys.pressed.enter && $.ui && $.ui.mapSelect) {
+      $.ui.mapSelect.deploy();
+    }
+    if ($.keys.pressed.esc) {
+      $.setState("hero_select");
+    }
+  };
+
+  $.states["black_market"] = function () {
+    $.clearScreen();
+    if ($.screenshot) {
+      $.ctxmg.putImageData($.screenshot, 0, 0);
+    }
+    if ($.ui && $.ui.market) {
+      const order = $.definitions.blackMarketOrder || [];
+      for (let idx = 0; idx < order.length; idx++) {
+        if ($.keys.pressed["k" + (idx + 1)]) {
+          $.ui.market.buy(order[idx]);
+          break;
+        }
+      }
+      if ($.keys.pressed.enter || $.keys.pressed.esc) {
+        $.ui.market.leave();
+      }
+    }
+  };
+
+  $.states["victory"] = function () {
+    $.clearScreen();
+    if ($.screenshot) {
+      $.ctxmg.putImageData($.screenshot, 0, 0);
+    }
+    if ($.ui && $.ui.summary) {
+      if ($.keys.pressed.enter) $.ui.summary.playAgain();
+      else if ($.keys.pressed.esc) $.ui.summary.toMenu();
     }
   };
 
@@ -1943,9 +2293,19 @@ $.setupStates = function () {
 
     $.updateDelta();
     $.updateScreen();
-    $.updateLevel();
     $.updatePowerupTimers();
-    $.spawnEnemies();
+    if ($.bossSystem) {
+      $.bossSystem.preUpdate();
+    }
+    if ($.mapEngine) {
+      $.mapEngine.update();
+    }
+    if ($.waveSystem) {
+      $.waveSystem.update();
+      if ($.state !== "play") {
+        return;
+      }
+    }
     $.enemyOffsetMod += $.slow ? $.dt / 3 : $.dt;
 
     // update entities
@@ -1986,6 +2346,12 @@ $.setupStates = function () {
     if ($.telemetry) {
       $.telemetry.update();
     }
+    if ($.bossSystem) {
+      $.bossSystem.update();
+      if ($.state !== "play") {
+        return;
+      }
+    }
     $.hero.update();
 
     if ($.pendingDrafts > 0 && $.hero.life > 0) {
@@ -1998,9 +2364,15 @@ $.setupStates = function () {
     $.clearScreen();
     $.ctxmg.save();
     $.ctxmg.translate($.screen.x - $.rumble.x, $.screen.y - $.rumble.y);
+    if ($.mapEngine) {
+      $.mapEngine.renderFloor($.ctxmg);
+    }
     i = $.enemies.length;
     while (i--) {
       $.enemies[i].render(i);
+    }
+    if ($.mapEngine) {
+      $.mapEngine.render($.ctxmg);
     }
 
     $.ctxmg.strokeStyle = `hsla(0, 0%, 0%, 0.75)`;
@@ -2040,6 +2412,9 @@ $.setupStates = function () {
     i = $.bullets.length;
     while (i--) {
       $.bullets[i].render(i);
+    }
+    if ($.bossSystem) {
+      $.bossSystem.render($.ctxmg);
     }
     if ($.affixEngine) {
       $.affixEngine.render();

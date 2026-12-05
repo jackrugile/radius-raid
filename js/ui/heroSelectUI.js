@@ -54,11 +54,10 @@ $.ui.heroSelect = {
     }
     $.selectedHeroId = this._selectedId;
     this.close();
-    $.reset();
     if ($.audio) {
-      $.audio.play("levelup");
+      $.audio.play("click");
     }
-    $.setState("play");
+    $.setState("map_select");
   },
 
   renderDOM: function () {

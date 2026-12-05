@@ -10,6 +10,7 @@ $.statPipeline = {
       lifeMaxAdd: 0,
       lifeMaxMult: 1,
       shieldMaxAdd: 0,
+      shieldMaxDisabled: false,
       shieldRegenMult: 1,
       armorAdd: 0,
       vmaxAdd: 0,
@@ -105,10 +106,9 @@ $.statPipeline = {
     }
     hero.life = Math.min(hero.life, hero.lifeMax);
 
-    hero.shieldMax = Math.max(
-      0,
-      Math.round(b.stats.shieldMax + mod.shieldMaxAdd)
-    );
+    hero.shieldMax = mod.shieldMaxDisabled
+      ? 0
+      : Math.max(0, Math.round(b.stats.shieldMax + mod.shieldMaxAdd));
     if (typeof hero.shield === "number") {
       hero.shield = Math.min(hero.shield, hero.shieldMax);
     }

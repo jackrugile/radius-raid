@@ -111,6 +111,54 @@ $.Bullet.prototype.update = function (i) {
   this.ey = Math.max(this.ey, $.edgeSize);
 
   /*==============================================================================
+  Terrain Interaction (Destroy or Ricochet on Obstacles)
+  ==============================================================================*/
+  if ($.mapEngine && $.mapEngine.obstacles.length > 0) {
+    const hit = $.collision.firstObstacleAt(this.x, this.y, this.size / 2 + 1);
+    if (hit) {
+      const ob = hit.obstacle;
+      if (ob.destructible) {
+        $.mapEngine.damageObstacle(ob, this.damage);
+      }
+      if (ob.blockBullet === "ricochet" && this.bounces > 0) {
+        this.bounces--;
+        this.direction = $.collision.reflect(this.direction, hit.nx, hit.ny);
+        this.x += hit.nx * (hit.depth + 2);
+        this.y += hit.ny * (hit.depth + 2);
+        this.enemiesHit = [];
+        if ($.hookBus) {
+          $.hookBus.emit("onBulletWallHit", {
+            bullet: this,
+            hitX: this.x,
+            hitY: this.y,
+            nx: hit.nx,
+            ny: hit.ny,
+          });
+        }
+        if (this.inView) {
+          $.audio.play("hit").rate($.util.rand(2, 3.5));
+        }
+      } else {
+        if (this.inView) {
+          $.explosions.push(
+            new $.Explosion({
+              x: this.x,
+              y: this.y,
+              radius: 1 + $.util.rand(1, 4),
+              hue: this.hue,
+              saturation: this.saturation,
+              noAudio: true,
+              tickMax: 10,
+            })
+          );
+        }
+        $.bullets.splice(i, 1);
+        return;
+      }
+    }
+  }
+
+  /*==============================================================================
   Check Collisions
   ==============================================================================*/
   const pendingSplashes = [];
