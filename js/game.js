@@ -73,6 +73,14 @@ $.init = function () {
     ax: window.innerWidth / 2,
     ay: 0,
     down: 0,
+    prevDown: 0,
+    justPressed: 0,
+    justReleased: 0,
+    _pendingClick: 0,
+    rightDown: 0,
+    prevRightDown: 0,
+    rightJustPressed: 0,
+    _pendingRightClick: 0,
   };
   $.buttons = [];
 
@@ -103,12 +111,20 @@ $.init = function () {
   $.powerupTimers = [];
 
   $.powerupDuration = 300;
+  $.effectivePowerupDuration = $.powerupDuration;
   $.slowEnemyDivider = 3;
   $.healthBarParticleEmitterTickMax = 1;
   $.healthBarParticleEmitterTick = $.healthBarParticleEmitterTickMax;
 
+  $.currentMap = null;
+  $.activeAffixes = [];
+  $.dynamicBuffs = [];
+
   $.edgeSize = 50;
 
+  if ($.ui && $.ui.overlay) {
+    $.ui.overlay.init();
+  }
   $.resizecb();
   $.bindEvents();
   $.setupStates();
@@ -154,12 +170,22 @@ $.reset = function () {
   };
 
   $.mouse.down = 0;
+  $.mouse.rightDown = 0;
+  $.mouse.justPressed = 0;
+
+  $.activeAffixes = [];
+  $.dynamicBuffs = [];
+  if ($.hookBus) {
+    $.hookBus.clear();
+  }
 
   $.level = {
     current: 0,
     kills: 0,
     killsToLevel: $.definitions.levels[0].killsToLevel,
-    distribution: $.definitions.levels[0].distribution,
+    distribution: $.definitions.levels[0].distribution.map((d) =>
+      Object.assign({}, d, { lastSpawn: Date.now() })
+    ),
     distributionCount: $.definitions.levels[0].distribution.length,
   };
 
@@ -335,10 +361,11 @@ $.renderInterface = function () {
         "%, " +
         powerup.lightness +
         "%)";
+      const denom = $.effectivePowerupDuration || $.powerupDuration;
       $.ctxmg.fillRect(
         powerupBar.x,
         powerupBar.y,
-        ($.powerupTimers[i] / $.powerupDuration) * powerupBar.width,
+        Math.min(1, $.powerupTimers[i] / denom) * powerupBar.width,
         powerupBar.height
       );
     }
@@ -445,6 +472,10 @@ $.renderInterface = function () {
     width: 110,
     height: 10,
   };
+  let lifeRatio =
+    $.hero.lifeMax > 0
+      ? Math.max(0, Math.min(1, $.hero.life / $.hero.lifeMax))
+      : 0;
   $.ctxmg.fillStyle = "hsla(0, 0%, 20%, 1)";
   $.ctxmg.fillRect(healthBar.x, healthBar.y, healthBar.width, healthBar.height);
   $.ctxmg.fillStyle = "hsla(0, 0%, 100%, 0.25)";
@@ -454,20 +485,36 @@ $.renderInterface = function () {
     healthBar.width,
     healthBar.height / 2
   );
-  $.ctxmg.fillStyle = "hsla(" + $.hero.life * 120 + ", 100%, 40%, 1)";
+  $.ctxmg.fillStyle = "hsla(" + lifeRatio * 120 + ", 100%, 40%, 1)";
   $.ctxmg.fillRect(
     healthBar.x,
     healthBar.y,
-    $.hero.life * healthBar.width,
+    lifeRatio * healthBar.width,
     healthBar.height
   );
-  $.ctxmg.fillStyle = "hsla(" + $.hero.life * 120 + ", 100%, 75%, 1)";
+  $.ctxmg.fillStyle = "hsla(" + lifeRatio * 120 + ", 100%, 75%, 1)";
   $.ctxmg.fillRect(
     healthBar.x,
     healthBar.y,
-    $.hero.life * healthBar.width,
+    lifeRatio * healthBar.width,
     healthBar.height / 2
   );
+
+  if ($.hero.shieldMax > 0) {
+    let shieldRatio = Math.max(
+      0,
+      Math.min(1, $.hero.shield / $.hero.shieldMax)
+    );
+    $.ctxmg.fillStyle = "hsla(195, 40%, 18%, 0.9)";
+    $.ctxmg.fillRect(healthBar.x, healthBar.y + healthBar.height + 3, healthBar.width, 4);
+    $.ctxmg.fillStyle = "hsla(195, 100%, 60%, 1)";
+    $.ctxmg.fillRect(
+      healthBar.x,
+      healthBar.y + healthBar.height + 3,
+      shieldRatio * healthBar.width,
+      4
+    );
+  }
 
   if ($.healthBarParticleEmitterTick < $.healthBarParticleEmitterTickMax) {
     $.healthBarParticleEmitterTick += $.dt;
@@ -481,7 +528,7 @@ $.renderInterface = function () {
     $.healthBarParticleEmitterTick = 0;
     $.particleEmitters.push(
       new $.ParticleEmitter({
-        x: healthBar.x + $.hero.life * healthBar.width,
+        x: healthBar.x + lifeRatio * healthBar.width,
         y: healthBar.y,
         count: 1,
         spawnRange: 0,
@@ -490,7 +537,7 @@ $.renderInterface = function () {
         maxSpeed: 20,
         minDirection: $.pi / 2 - 0.1,
         maxDirection: $.pi / 2 + 0.1,
-        hue: $.hero.life * 120,
+        hue: lifeRatio * 120,
         saturation: 100,
         offsetScreen: true,
         offsetRumble: true,
@@ -736,7 +783,7 @@ $.getSpawnCoordinates = function (radius) {
 };
 
 $.spawnEnemy = function (type) {
-  let params = $.definitions.enemies[type];
+  let params = Object.assign({}, $.definitions.enemies[type]);
   let coordinates = $.getSpawnCoordinates(params.radius);
   params.x = coordinates.x;
   params.y = coordinates.y;
@@ -782,11 +829,24 @@ $.mousescreen = function () {
 };
 
 $.mousedowncb = function (e) {
-  $.mouse.down = 1;
+  if ($.ui && $.ui.overlay && $.ui.overlay.isOpen()) {
+    return;
+  }
+  if (e && e.button === 2) {
+    $.mouse.rightDown = 1;
+    $.mouse._pendingRightClick = 1;
+  } else {
+    $.mouse.down = 1;
+    $.mouse._pendingClick = 1;
+  }
 };
 
 $.mouseupcb = function (e) {
-  $.mouse.down = 0;
+  if (e && e.button === 2) {
+    $.mouse.rightDown = 0;
+  } else {
+    $.mouse.down = 0;
+  }
 };
 
 $.keydowncb = function (e) {
@@ -872,6 +932,8 @@ $.blurcb = function () {
     $.keys.state.right = 0;
     $.keys.state.down = 0;
     $.keys.state.left = 0;
+    $.mouse.down = 0;
+    $.mouse.rightDown = 0;
     $.setState("pause");
   }
 };
@@ -969,13 +1031,34 @@ $.updateScreen = function () {
   $.mousescreen();
 };
 
+$.pauseClock = function () {
+  if (!$.pt) {
+    $.pt = Date.now();
+  }
+};
+
+$.resumeClock = function () {
+  $.lt = Date.now();
+  if ($.pt) {
+    const pauseDelta = Date.now() - $.pt;
+    for (let i = 0; i < $.level.distribution.length; i++) {
+      $.level.distribution[i].lastSpawn += pauseDelta;
+    }
+    $.pt = null;
+  }
+};
+
 $.updateLevel = function () {
   if ($.level.kills >= $.level.killsToLevel) {
     if ($.level.current + 1 < $.levelCount) {
       $.level.current++;
       $.level.kills = 0;
       $.level.killsToLevel = $.definitions.levels[$.level.current].killsToLevel;
-      $.level.distribution = $.definitions.levels[$.level.current].distribution;
+      $.level.distribution = $.definitions.levels[
+        $.level.current
+      ].distribution.map((d) =>
+        Object.assign({}, d, { lastSpawn: Date.now() })
+      );
       $.level.distributionCount = $.level.distribution.length;
     } else {
       $.level.current++;
@@ -993,52 +1076,38 @@ $.updateLevel = function () {
 $.updatePowerupTimers = function () {
   // HEALTH
   if ($.powerupTimers[0] > 0) {
-    if ($.hero.life < 1) {
-      $.hero.life += 0.001 * $.dt;
+    if ($.hero.life < $.hero.lifeMax) {
+      $.hero.life = Math.min(
+        $.hero.lifeMax,
+        $.hero.life + $.hero.lifeMax * 0.001 * $.dt
+      );
     }
-    if ($.hero.life > 1) {
-      $.hero.life = 1;
-    }
-    $.powerupTimers[0] -= $.dt;
-    $.powerupTimers[0] = Math.max($.powerupTimers[0], 0);
+    $.powerupTimers[0] = Math.max($.powerupTimers[0] - $.dt, 0);
   }
 
   // SLOW ENEMIES
   if ($.powerupTimers[1] > 0) {
     $.slow = 1;
-    $.powerupTimers[1] -= $.dt;
-    $.powerupTimers[1] = Math.max($.powerupTimers[1], 0);
+    $.powerupTimers[1] = Math.max($.powerupTimers[1] - $.dt, 0);
   } else {
     $.slow = 0;
   }
 
-  // FAST SHOT
-  if ($.powerupTimers[2] > 0) {
-    $.hero.weapon.fireRateTickMax = 2;
-    $.hero.weapon.bullet.speed = 14;
-    $.powerupTimers[2] -= $.dt;
-    $.powerupTimers[2] = Math.max($.powerupTimers[2], 0);
-  } else {
-    $.hero.weapon.fireRateTickMax = 5;
-    $.hero.weapon.bullet.speed = 10;
+  // FAST SHOT, TRIPLE SHOT, PIERCE SHOT (stats recomputed cleanly via statPipeline)
+  for (let i = 2; i <= 4; i++) {
+    if ($.powerupTimers[i] > 0) {
+      $.powerupTimers[i] = Math.max($.powerupTimers[i] - $.dt, 0);
+    }
   }
 
-  // TRIPLE SHOT
-  if ($.powerupTimers[3] > 0) {
-    $.hero.weapon.count = 3;
-    $.powerupTimers[3] -= $.dt;
-    $.powerupTimers[3] = Math.max($.powerupTimers[3], 0);
-  } else {
-    $.hero.weapon.count = 1;
-  }
-
-  // PIERCE SHOT
-  if ($.powerupTimers[4] > 0) {
-    $.hero.weapon.bullet.piercing = 1;
-    $.powerupTimers[4] -= $.dt;
-    $.powerupTimers[4] = Math.max($.powerupTimers[4], 0);
-  } else {
-    $.hero.weapon.bullet.piercing = 0;
+  if ($.statPipeline) {
+    $.statPipeline.recompute(
+      $.hero,
+      $.currentMap,
+      $.activeAffixes,
+      $.powerupTimers,
+      $.dynamicBuffs
+    );
   }
 };
 
@@ -1051,13 +1120,30 @@ $.spawnPowerup = function (x, y) {
   chance -= totalPowerupsActive * 0.02;
 
   if ($.powerups.length < maxPowerups && Math.random() < chance) {
-    let min = $.hero.life < 0.9 ? 0 : 1;
+    let min = $.hero.life < $.hero.lifeMax * 0.9 ? 0 : 1;
     let type = Math.floor($.util.rand(min, $.definitions.powerups.length));
-    let params = $.definitions.powerups[type];
+    let params = Object.assign({}, $.definitions.powerups[type]);
     params.type = type;
     params.x = x;
     params.y = y;
     $.powerups.push(new $.Powerup(params));
+  }
+};
+
+$.updateAndRenderButtons = function () {
+  const startState = $.state;
+  let i = $.buttons.length;
+  while (i--) {
+    if ($.buttons[i]) {
+      $.buttons[i].render(i);
+    }
+  }
+  i = $.buttons.length;
+  while (i--) {
+    if ($.state !== startState || !$.buttons[i]) {
+      break;
+    }
+    $.buttons[i].update(i);
   }
 };
 
@@ -1067,6 +1153,14 @@ States
 $.setState = function (state) {
   // handle clean up between states
   $.buttons.length = 0;
+  $.mouse.justPressed = 0;
+  $.mouse._pendingClick = 0;
+  $.mouse._pendingRightClick = 0;
+  $.mouse.down = 0;
+  $.mouse.rightDown = 0;
+  if ($.ui && $.ui.overlay && state !== "hero_select" && state !== "map_select" && state !== "affix_draft" && state !== "codex" && state !== "armory") {
+    $.ui.overlay.hide();
+  }
 
   if (state == "menu") {
     $.mouse.down = 0;
@@ -1188,7 +1282,7 @@ $.setState = function (state) {
   }
 
   if (state == "pause") {
-    $.pt = Date.now();
+    $.pauseClock();
     $.mouse.down = 0;
     $.screenshot = $.ctxmg.getImageData(0, 0, $.cw, $.ch);
     let resumeButton = new $.Button({
@@ -1199,7 +1293,6 @@ $.setState = function (state) {
       scale: 3,
       title: "RESUME",
       action: function () {
-        $.lt = Date.now() + 1000;
         $.setState("play");
       },
     });
@@ -1228,13 +1321,7 @@ $.setState = function (state) {
   }
 
   if (state == "play") {
-    $.lt = Date.now();
-
-    if ($.pt) {
-      for (let i = 0; i < $.level.distribution.length; i++) {
-        $.level.distribution[i].lastSpawn += Date.now() - $.pt;
-      }
-    }
+    $.resumeClock();
   }
 
   if (state == "gameover") {
@@ -1326,14 +1413,7 @@ $.setupStates = function () {
     $.ctxmg.fillStyle = stripeBlue;
     $.ctxmg.fillRect($.cw / 2 + 15, set3y, stripeWidth, set3h);
 
-    let i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].update(i);
-    }
-    i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].render(i);
-    }
+    $.updateAndRenderButtons();
 
     $.ctxmg.beginPath();
     let title1 = $.text({
@@ -1420,14 +1500,7 @@ $.setupStates = function () {
     $.ctxmg.fillStyle = "#fff";
     $.ctxmg.fill();
 
-    let i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].render(i);
-    }
-    i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].update(i);
-    }
+    $.updateAndRenderButtons();
 
     if ($.keys.pressed.esc) {
       $.setState("menu");
@@ -1488,14 +1561,7 @@ $.setupStates = function () {
     $.ctxmg.fillStyle = "#fff";
     $.ctxmg.fill();
 
-    let i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].render(i);
-    }
-    i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].update(i);
-    }
+    $.updateAndRenderButtons();
 
     if ($.keys.pressed.esc) {
       $.setState("menu");
@@ -1675,14 +1741,7 @@ $.setupStates = function () {
     $.ctxmg.fillStyle = "#fff";
     $.ctxmg.fill();
 
-    let i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].render(i);
-    }
-    i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].update(i);
-    }
+    $.updateAndRenderButtons();
 
     if ($.keys.pressed.p) {
       $.setState("play");
@@ -1693,14 +1752,7 @@ $.setupStates = function () {
     $.clearScreen();
     $.ctxmg.putImageData($.screenshot, 0, 0);
 
-    let i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].update(i);
-    }
-    i = $.buttons.length;
-    while (i--) {
-      $.buttons[i].render(i);
-    }
+    $.updateAndRenderButtons();
 
     $.ctxmg.beginPath();
     let gameoverTitle = $.text({
@@ -1781,6 +1833,12 @@ $.loop = function () {
     }
   }
 
+  $.mouse.justPressed = $.mouse._pendingClick ? 1 : 0;
+  $.mouse._pendingClick = 0;
+  $.mouse.justReleased = !$.mouse.down && $.mouse.prevDown ? 1 : 0;
+  $.mouse.rightJustPressed = $.mouse._pendingRightClick ? 1 : 0;
+  $.mouse._pendingRightClick = 0;
+
   // run the current state
   $.states[$.state]();
 
@@ -1803,6 +1861,8 @@ $.loop = function () {
   for (let k in $.keys.state) {
     $.okeys[k] = $.keys.state[k];
   }
+  $.mouse.prevDown = $.mouse.down;
+  $.mouse.prevRightDown = $.mouse.rightDown;
 };
 
 /*==============================================================================

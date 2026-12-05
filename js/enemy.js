@@ -10,6 +10,9 @@ $.Enemy = function (opt) {
   // set optional and defaults
   this.lightness = $.util.isset(this.lightness) ? this.lightness : 50;
   this.saturation = $.util.isset(this.saturation) ? this.saturation : 100;
+  this.contactDamage = $.util.isset(this.contactDamage)
+    ? this.contactDamage
+    : 10;
   this.setup = this.setup || function () {};
   this.death = this.death || function () {};
 
@@ -96,7 +99,7 @@ $.Enemy.prototype.update = function (i) {
 /*==============================================================================
 Receive Damage
 ==============================================================================*/
-$.Enemy.prototype.receiveDamage = function (i, val) {
+$.Enemy.prototype.receiveDamage = function (i, val, sourceId, hitMeta) {
   if (this.inView) {
     $.audio.play("hit").rate($.util.rand(0.7, 1.3));
   }
@@ -145,6 +148,14 @@ $.Enemy.prototype.receiveDamage = function (i, val) {
     $.score += this.value;
     $.level.kills++;
     $.kills++;
+    if ($.hookBus) {
+      $.hookBus.emit("onEnemyKill", {
+        enemy: this,
+        hero: $.hero,
+        sourceId: sourceId || "primary_weapon",
+        hitMeta: hitMeta || null,
+      });
+    }
     $.enemies.splice(i, 1);
   }
 };

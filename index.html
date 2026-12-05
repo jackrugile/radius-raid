@@ -7,6 +7,7 @@
       content="Radius Raid is a space themed shoot 'em up where you must blast away unrelenting enemies before they destroy you. The game features 13 enemy types, 5 powerups, parallax backgrounds, retro sound effects, and locally stored stats."
     />
     <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
+    <link rel="stylesheet" href="css/overlay.css?v=1" />
     <style>
       * {
         margin: 0;
@@ -64,6 +65,7 @@
         <canvas id="cbg3"></canvas>
         <canvas id="cbg4"></canvas>
         <canvas id="cmg"></canvas>
+        <div id="ui-overlay" class="ui-overlay hidden"></div>
       </div>
     </div>
     <script>
@@ -74,6 +76,9 @@
     <script src="js/ease.js?v=1"></script>
     <script src="js/storage.js?v=1"></script>
     <script src="js/definitions.js?v=1"></script>
+    <script src="js/systems/hookBus.js?v=1"></script>
+    <script src="js/systems/statPipeline.js?v=1"></script>
+    <script src="js/ui/overlay.js?v=1"></script>
     <script src="js/audio.js?v=1"></script>
     <script src="js/text.js?v=1"></script>
     <script src="js/hero.js?v=1"></script>

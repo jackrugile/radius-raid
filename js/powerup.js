@@ -74,7 +74,14 @@ $.Powerup.prototype.update = function (i) {
     )
   ) {
     $.audio.play("powerup").rate($.util.rand(0.7, 1.3));
-    $.powerupTimers[this.type] = $.powerupDuration;
+    $.powerupTimers[this.type] =
+      $.effectivePowerupDuration || $.powerupDuration;
+    if ($.hookBus) {
+      $.hookBus.emit("onPowerupCollect", {
+        powerup: this,
+        hero: $.hero,
+      });
+    }
     $.particleEmitters.push(
       new $.ParticleEmitter({
         x: this.x + this.width / 2,

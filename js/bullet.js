@@ -66,7 +66,21 @@ $.Bullet.prototype.update = function (i) {
     if (collision) {
       if (this.enemiesHit.indexOf(enemy.index) == -1) {
         this.enemiesHit.push(enemy.index);
-        enemy.receiveDamage(ei, this.damage);
+        const hitCtx = $.hookBus
+          ? $.hookBus.emit("onBulletHit", {
+              bullet: this,
+              enemy: enemy,
+              damage: this.damage,
+              isCrit: !!this.isCrit,
+            })
+          : { damage: this.damage };
+        const finalDamage = hitCtx ? hitCtx.damage : this.damage;
+        enemy.receiveDamage(
+          ei,
+          finalDamage,
+          this.sourceId || "primary_weapon",
+          { isCrit: !!this.isCrit, bullet: this }
+        );
 
         if (this.inView) {
           let dx = this.x - enemy.x;
@@ -92,10 +106,11 @@ $.Bullet.prototype.update = function (i) {
             })
           );
         }
-      }
 
-      if (!this.piercing) {
-        $.bullets.splice(i, 1);
+        if (this.enemiesHit.length > (this.piercing || 0)) {
+          $.bullets.splice(i, 1);
+          return;
+        }
       }
     }
   }

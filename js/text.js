@@ -2,8 +2,10 @@ $.textLine = function (opt) {
   let textLength = opt.text.length;
   let size = 5;
   for (let i = 0; i < textLength; i++) {
+    let ch = opt.text.charAt(i);
     let letter =
-      $.definitions.letters[opt.text.charAt(i)] ||
+      $.definitions.letters[ch] ||
+      $.definitions.letters[ch.toUpperCase()] ||
       $.definitions.letters["unknown"];
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
@@ -23,7 +25,8 @@ $.textLine = function (opt) {
 $.text = function (opt) {
   let size = 5;
   let letterSize = size * opt.scale;
-  let lines = opt.text.split("\n");
+  let textStr = opt.text != null && opt.text !== "" ? String(opt.text) : " ";
+  let lines = textStr.split("\n");
   let linesCopy = lines.slice(0);
   let lineCount = lines.length;
   let longestLine = linesCopy.sort(function (a, b) {

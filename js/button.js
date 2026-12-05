@@ -60,7 +60,8 @@ $.Button.prototype.update = function (i) {
   /*==============================================================================
   Check Click
   ==============================================================================*/
-  if (this.hovering && $.mouse.down) {
+  if (this.hovering && $.mouse.justPressed) {
+    $.mouse.justPressed = 0;
     $.audio.play("click");
     this.action();
   }
