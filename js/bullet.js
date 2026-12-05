@@ -5,25 +5,55 @@ $.Bullet = function (opt) {
   for (let k in opt) {
     this[k] = opt[k];
   }
-  this.enemiesHit = [];
+  this.enemiesHit = Array.isArray(opt.enemiesHit) ? opt.enemiesHit.slice() : [];
+  this._pierceLeft = this.piercing || 0;
   this.inView = 0;
   this.ex = this.x + Math.cos(this.direction) * this.size;
   this.ey = this.y + Math.sin(this.direction) * this.size;
-  $.particleEmitters.push(
-    new $.ParticleEmitter({
-      x: this.ex,
-      y: this.ey,
-      count: 2,
-      spawnRange: 1,
-      friction: 0.75,
-      minSpeed: 2,
-      maxSpeed: 10,
-      minDirection: this.direction - 0.7,
-      maxDirection: this.direction + 0.7,
-      hue: this.hue,
-      saturation: this.saturation,
-    })
-  );
+  if (!$.particleEmitters || $.particleEmitters.length <= 50) {
+    $.particleEmitters.push(
+      new $.ParticleEmitter({
+        x: this.ex,
+        y: this.ey,
+        count: 2,
+        spawnRange: 1,
+        friction: 0.75,
+        minSpeed: 2,
+        maxSpeed: 10,
+        minDirection: this.direction - 0.7,
+        maxDirection: this.direction + 0.7,
+        hue: this.hue,
+        saturation: this.saturation,
+      })
+    );
+  }
+};
+
+$.Bullet.prototype._bounceToNearest = function (lastHitEnemy) {
+  let target = null;
+  let minDistSq = 360 * 360;
+  for (let k = 0; k < $.enemies.length; k++) {
+    const e = $.enemies[k];
+    if (this.enemiesHit.indexOf(e.index) !== -1) {
+      continue;
+    }
+    const dx = e.x - this.x;
+    const dy = e.y - this.y;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < minDistSq) {
+      minDistSq = dSq;
+      target = e;
+    }
+  }
+  if (target) {
+    this.direction = Math.atan2(target.y - this.y, target.x - this.x);
+  } else {
+    this.direction += 0.9;
+  }
+  if (lastHitEnemy) {
+    this.x = lastHitEnemy.x;
+    this.y = lastHitEnemy.y;
+  }
 };
 
 /*==============================================================================
@@ -174,7 +204,12 @@ $.Bullet.prototype.update = function (i) {
         );
       }
 
-      if (this.enemiesHit.length > (this.piercing || 0)) {
+      if (this._pierceLeft > 0) {
+        this._pierceLeft--;
+      } else if (this.bounces > 0) {
+        this.bounces--;
+        this._bounceToNearest(enemy);
+      } else {
         destroyed = true;
         break;
       }
@@ -232,70 +267,107 @@ $.Bullet.prototype.update = function (i) {
       $.wh - $.edgeSize * 2
     )
   ) {
-    if (this.inView) {
-      let dir;
-      let dirRange = 0;
-      if (this.x <= $.edgeSize || this.x >= $.ww - $.edgeSize) {
-        dir = Math.atan2(this.vy, -this.vx);
-        dirRange = Math.abs(this.direction - dir);
+    if (this.bounces > 0) {
+      this.bounces--;
+      let nx = 0;
+      let ny = 0;
+      if (this.x <= $.edgeSize) {
+        this.x = $.edgeSize + 2;
+        this.direction = Math.atan2(this.vy, -this.vx);
+        nx = 1;
+      } else if (this.x >= $.ww - $.edgeSize) {
+        this.x = $.ww - $.edgeSize - 2;
+        this.direction = Math.atan2(this.vy, -this.vx);
+        nx = -1;
       }
       if (this.y <= $.edgeSize) {
-        dir = Math.atan2(-this.vy, this.vx);
-        dirRange = $.pi - Math.abs(this.direction - dir + $.pi);
+        this.y = $.edgeSize + 2;
+        this.direction = Math.atan2(-Math.sin(this.direction), Math.cos(this.direction));
+        ny = 1;
+      } else if (this.y >= $.wh - $.edgeSize) {
+        this.y = $.wh - $.edgeSize - 2;
+        this.direction = Math.atan2(-Math.sin(this.direction), Math.cos(this.direction));
+        ny = -1;
       }
-      if (this.y >= $.wh - $.edgeSize) {
-        dir = Math.atan2(-this.vy, this.vx);
-        dirRange = $.pi - Math.abs(this.direction - dir - $.pi);
+      this.enemiesHit = [];
+      if ($.hookBus) {
+        $.hookBus.emit("onBulletWallHit", {
+          bullet: this,
+          hitX: this.x,
+          hitY: this.y,
+          nx: nx,
+          ny: ny,
+        });
       }
+      if (this.inView) {
+        $.audio.play("hit").rate($.util.rand(2, 3.5));
+      }
+    } else {
+      if (this.inView) {
+        let dir;
+        let dirRange = 0;
+        if (this.x <= $.edgeSize || this.x >= $.ww - $.edgeSize) {
+          dir = Math.atan2(this.vy, -this.vx);
+          dirRange = Math.abs(this.direction - dir);
+        }
+        if (this.y <= $.edgeSize) {
+          dir = Math.atan2(-this.vy, this.vx);
+          dirRange = $.pi - Math.abs(this.direction - dir + $.pi);
+        }
+        if (this.y >= $.wh - $.edgeSize) {
+          dir = Math.atan2(-this.vy, this.vx);
+          dirRange = $.pi - Math.abs(this.direction - dir - $.pi);
+        }
 
-      dirRange *= 0.2;
+        dirRange *= 0.2;
 
-      $.particleEmitters.push(
-        new $.ParticleEmitter({
-          x: this.x,
-          y: this.y,
-          count: 3,
-          spawnRange: 0,
-          friction: 0.75,
-          minSpeed: 2 + this.speed * 0.5,
-          maxSpeed: 10 + this.speed * 0.5,
-          minDirection: dir - dirRange,
-          maxDirection: dir + dirRange,
-          hue: this.hue,
-          saturation: this.saturation,
-        })
-      );
+        $.particleEmitters.push(
+          new $.ParticleEmitter({
+            x: this.x,
+            y: this.y,
+            count: 3,
+            spawnRange: 0,
+            friction: 0.75,
+            minSpeed: 2 + this.speed * 0.5,
+            maxSpeed: 10 + this.speed * 0.5,
+            minDirection: dir - dirRange,
+            maxDirection: dir + dirRange,
+            hue: this.hue,
+            saturation: this.saturation,
+          })
+        );
 
-      $.audio.play("hit").rate($.util.rand(2, 4));
+        $.audio.play("hit").rate($.util.rand(2, 4));
 
-      let explosionRadius = 1 + $.util.rand(1, 5);
-      let explosionX = this.x;
-      explosionX = Math.min(
-        explosionX,
-        $.ww - $.edgeSize - explosionRadius - 1
-      );
-      explosionX = Math.max(explosionX, $.edgeSize + explosionRadius + 1);
-      let explosionY = this.y;
-      explosionY = Math.min(
-        explosionY,
-        $.wh - $.edgeSize - explosionRadius - 1
-      );
-      explosionY = Math.max(explosionY, $.edgeSize + explosionRadius + 1);
+        let explosionRadius = 1 + $.util.rand(1, 5);
+        let explosionX = this.x;
+        explosionX = Math.min(
+          explosionX,
+          $.ww - $.edgeSize - explosionRadius - 1
+        );
+        explosionX = Math.max(explosionX, $.edgeSize + explosionRadius + 1);
+        let explosionY = this.y;
+        explosionY = Math.min(
+          explosionY,
+          $.wh - $.edgeSize - explosionRadius - 1
+        );
+        explosionY = Math.max(explosionY, $.edgeSize + explosionRadius + 1);
 
-      $.explosions.push(
-        new $.Explosion({
-          x: explosionX,
-          y: explosionY,
-          radius: explosionRadius,
-          hue: this.hue,
-          saturation: this.saturation,
-          noAudio: true,
-          tickMax: 10,
-        })
-      );
+        $.explosions.push(
+          new $.Explosion({
+            x: explosionX,
+            y: explosionY,
+            radius: explosionRadius,
+            hue: this.hue,
+            saturation: this.saturation,
+            noAudio: true,
+            tickMax: 10,
+          })
+        );
+      }
+      $.bullets.splice(i, 1);
+      return;
     }
-    $.bullets.splice(i, 1);
-    return;
   }
 
   /*==============================================================================

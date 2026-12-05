@@ -120,10 +120,18 @@ $.Enemy.prototype.update = function (i) {
 Receive Damage
 ==============================================================================*/
 $.Enemy.prototype.receiveDamage = function (i, val, sourceId, hitMeta) {
+  if (this.life <= 0) {
+    return;
+  }
   const noAudio = hitMeta && hitMeta.noAudio;
   const noHitFlash = hitMeta && hitMeta.noHitFlash;
   if (this.inView && !noAudio) {
     $.audio.play("hit").rate($.util.rand(0.7, 1.3));
+  }
+  const prevLife = Math.max(0, this.life);
+  const actualDmg = Math.min(prevLife, Math.max(0, val));
+  if ($.telemetry && actualDmg > 0) {
+    $.telemetry.recordDamage(sourceId || "primary_weapon", actualDmg);
   }
   this.life -= val;
   if (!noHitFlash) {
@@ -168,10 +176,17 @@ $.Enemy.prototype.receiveDamage = function (i, val, sourceId, hitMeta) {
       $.rumble.level = 2;
     }
     this.death();
+    if ($.xpOrbSystem) {
+      $.xpOrbSystem.dropForEnemy(this);
+    }
     $.spawnPowerup(this.x, this.y);
     $.score += this.value;
     $.level.kills++;
     $.kills++;
+    if ($._runEnemyKills) {
+      const tk = String(this.type != null ? this.type : 0);
+      $._runEnemyKills[tk] = ($._runEnemyKills[tk] || 0) + 1;
+    }
     if ($.hookBus) {
       $.hookBus.emit("onEnemyKill", {
         enemy: this,

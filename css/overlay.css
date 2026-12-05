@@ -316,3 +316,358 @@ Hero Select Screen
   font-size: 13px;
   white-space: nowrap;
 }
+
+/*==============================================================================
+Affix Draft (3-Pick Modal)
+==============================================================================*/
+.ad-container {
+  width: 760px;
+  max-width: 96%;
+  height: 510px;
+  max-height: 94%;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-color: rgba(255, 216, 102, 0.55);
+}
+
+.ad-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  padding-bottom: 8px;
+}
+
+.ad-title {
+  font-size: 18px;
+  font-weight: bold;
+  color: #ffd866;
+  letter-spacing: 1px;
+}
+
+.ad-sub {
+  font-size: 12px;
+  color: rgba(230, 244, 255, 0.85);
+  margin-top: 2px;
+}
+
+.ad-header-meta {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.ad-cards-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.ad-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: rgba(12, 20, 32, 0.94);
+  border: 1px solid var(--rarity-color, #38b6ff);
+  box-shadow: inset 0 2px 0 var(--rarity-color, #38b6ff);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.ad-card:hover {
+  transform: translateY(-2px);
+  box-shadow: inset 0 2px 0 var(--rarity-color), 0 0 18px rgba(56, 217, 255, 0.22);
+}
+
+.ad-evo {
+  background: linear-gradient(180deg, rgba(45, 36, 12, 0.95), rgba(14, 18, 28, 0.96));
+  box-shadow: 0 0 22px rgba(255, 216, 102, 0.28);
+}
+
+.ad-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+}
+
+.ad-cat {
+  color: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 2px 6px;
+}
+
+.ad-card-name {
+  font-size: 16px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.ad-stack {
+  font-size: 11px;
+  color: var(--rarity-color);
+}
+
+.ad-desc {
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(235, 245, 255, 0.92);
+}
+
+.ad-synergy {
+  font-size: 10.5px;
+  color: #ffd866;
+  background: rgba(255, 216, 102, 0.1);
+  border-left: 2px solid #ffd866;
+  padding: 4px 6px;
+  line-height: 1.3;
+}
+
+.ad-card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.ad-pick-btn {
+  flex: 1;
+  border-color: var(--rarity-color);
+  color: #ffffff;
+}
+
+.ad-banish-btn {
+  font-size: 11px;
+  padding: 6px 8px;
+  color: #ff8e9e;
+  border-color: rgba(255, 76, 101, 0.45);
+}
+
+.ad-build-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ad-build-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 8px 10px;
+  font-size: 11.5px;
+}
+
+.ad-build-grid {
+  flex: 1;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  align-content: start;
+}
+
+.ad-build-item {
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 3px solid #38d9ff;
+  padding: 6px 8px;
+  font-size: 11.5px;
+}
+
+.ad-build-desc {
+  font-size: 10.5px;
+  color: rgba(220, 235, 250, 0.78);
+  margin-top: 2px;
+}
+
+.ad-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.ad-tool-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/*==============================================================================
+Post-Run Summary & Charts
+==============================================================================*/
+.sum-container {
+  width: 760px;
+  max-width: 96%;
+  height: 510px;
+  max-height: 94%;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sum-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  padding-bottom: 8px;
+}
+
+.sum-title {
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.sum-title.lose {
+  color: #ff5c6c;
+}
+
+.sum-title.win {
+  color: #5cffb0;
+}
+
+.sum-stardust {
+  font-size: 13px;
+  color: #ffd866;
+  background: rgba(255, 216, 102, 0.12);
+  border: 1px solid rgba(255, 216, 102, 0.4);
+  padding: 4px 10px;
+}
+
+.sum-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 390px 1fr;
+  gap: 14px;
+}
+
+.sum-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sum-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.sum-tab-btn {
+  flex: 1;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+
+.sum-tab-btn.active {
+  background: rgba(30, 88, 128, 0.85);
+  border-color: #7ee8ff;
+  color: #fff;
+}
+
+.sum-chart-box {
+  flex: 1;
+  background: rgba(4, 8, 14, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.sum-chart-note {
+  font-size: 11px;
+  color: rgba(210, 235, 255, 0.72);
+  margin-top: 6px;
+}
+
+.sum-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.sum-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.sum-stat-grid > div {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 6px 8px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.sum-stat-grid span {
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.sum-build-box {
+  flex: 1;
+  min-height: 0;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sum-build-label {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.sum-build-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.sum-chip {
+  font-size: 11px;
+  padding: 3px 7px;
+  background: rgba(56, 182, 255, 0.16);
+  border: 1px solid rgba(56, 182, 255, 0.45);
+  color: #dff4ff;
+}
+
+.sum-chip-evo {
+  background: rgba(255, 216, 102, 0.18);
+  border-color: #ffd866;
+  color: #ffe899;
+}
+
+.sum-chip-empty {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.sum-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.sum-btn-primary {
+  background: rgba(20, 85, 120, 0.92);
+  border-color: #38d9ff;
+  color: #fff;
+}

@@ -60,6 +60,9 @@ $.init = function () {
       space: 0,
       enter: 0,
       esc: 0,
+      r: 0,
+      b: 0,
+      tab: 0,
       k1: 0,
       k2: 0,
       k3: 0,
@@ -78,6 +81,9 @@ $.init = function () {
       space: 0,
       enter: 0,
       esc: 0,
+      r: 0,
+      b: 0,
+      tab: 0,
       k1: 0,
       k2: 0,
       k3: 0,
@@ -140,6 +146,10 @@ $.init = function () {
   $.currentMap = null;
   $.activeAffixes = [];
   $.dynamicBuffs = [];
+  $.xpOrbs = [];
+  $.xp = { level: 1, current: 0, toNext: 25 };
+  $.pendingDrafts = 0;
+  $._runEnemyKills = {};
   $.selectedHeroId =
     ($.storage && $.storage.lastSelectedHero) || "vanguard";
   $.autoFire = !!(
@@ -203,11 +213,21 @@ $.reset = function () {
 
   $.activeAffixes = [];
   $.dynamicBuffs = [];
+  $._runEnemyKills = {};
   if ($.hookBus) {
     $.hookBus.clear();
   }
   if ($.touchInput) {
     $.touchInput.reset();
+  }
+  if ($.xpOrbSystem) {
+    $.xpOrbSystem.reset();
+  }
+  if ($.affixEngine) {
+    $.affixEngine.reset();
+  }
+  if ($.telemetry) {
+    $.telemetry.reset();
   }
 
   $.level = {
@@ -580,14 +600,87 @@ $.renderInterface = function () {
   }
 
   /*==============================================================================
-  Progress
+  Active Affix Badges (under Health/Shield)
   ==============================================================================*/
+  if (Array.isArray($.activeAffixes) && $.activeAffixes.length > 0) {
+    const maxShow = Math.min(8, $.activeAffixes.length);
+    for (let ai = 0; ai < maxShow; ai++) {
+      const entry = $.activeAffixes[ai];
+      const def = entry.def;
+      const bx = 20 + ai * 34;
+      const by = 43;
+      const isEvo = def.category === "evolution";
+      $.ctxmg.fillStyle = isEvo
+        ? "hsla(46, 80%, 20%, 0.85)"
+        : "hsla(210, 40%, 14%, 0.82)";
+      $.ctxmg.fillRect(bx, by, 30, 14);
+      $.ctxmg.strokeStyle = isEvo
+        ? "hsla(46, 100%, 65%, 0.9)"
+        : "hsla(195, 90%, 65%, 0.45)";
+      $.ctxmg.strokeRect(bx + 0.5, by + 0.5, 29, 13);
+      $.ctxmg.beginPath();
+      $.text({
+        ctx: $.ctxmg,
+        x: bx + 15,
+        y: by + 7,
+        text: `${def.shortCode || "AF"}${entry.stacks > 1 ? entry.stacks : ""}`,
+        hspacing: 1,
+        vspacing: 0,
+        halign: "center",
+        valign: "center",
+        scale: 1,
+        snap: 1,
+        render: 1,
+      });
+      $.ctxmg.fillStyle = isEvo ? "#ffd866" : "#d8f4ff";
+      $.ctxmg.fill();
+    }
+  }
+
+  /*==============================================================================
+  Player XP Level & Wave Progress
+  ==============================================================================*/
+  const xpLv = $.xp ? $.xp.level : 1;
+  const xpRatio =
+    $.xp && $.xp.toNext > 0
+      ? Math.max(0, Math.min(1, $.xp.current / $.xp.toNext))
+      : 0;
+
+  $.ctxmg.beginPath();
+  let xpText = $.text({
+    ctx: $.ctxmg,
+    x: healthBar.x + healthBar.width + 20,
+    y: 20,
+    text: `LV ${$.util.pad(xpLv, 2)}`,
+    hspacing: 1,
+    vspacing: 1,
+    halign: "top",
+    valign: "left",
+    scale: 2,
+    snap: 1,
+    render: 1,
+  });
+  $.ctxmg.fillStyle = "hsla(46, 100%, 70%, 0.85)";
+  $.ctxmg.fill();
+  let xpBar = {
+    x: xpText.ex + 8,
+    y: xpText.sy,
+    width: 82,
+    height: healthBar.height,
+  };
+  $.ctxmg.fillStyle = "hsla(0, 0%, 20%, 1)";
+  $.ctxmg.fillRect(xpBar.x, xpBar.y, xpBar.width, xpBar.height);
+  $.ctxmg.fillStyle = "hsla(46, 100%, 50%, 0.85)";
+  $.ctxmg.fillRect(xpBar.x, xpBar.y, xpRatio * xpBar.width, xpBar.height);
+  $.ctxmg.fillStyle = "hsla(46, 100%, 80%, 1)";
+  $.ctxmg.fillRect(xpBar.x, xpBar.y, xpRatio * xpBar.width, xpBar.height / 2);
+
   $.ctxmg.beginPath();
   let progressText = $.text({
     ctx: $.ctxmg,
-    x: healthBar.x + healthBar.width + 30,
+    x: xpBar.x + xpBar.width + 18,
     y: 20,
-    text: `LEVEL ${$.util.pad($.level.current + 1, 2)}`,
+    text: `W${$.util.pad($.level.current + 1, 2)}`,
     hspacing: 1,
     vspacing: 1,
     halign: "top",
@@ -599,9 +692,9 @@ $.renderInterface = function () {
   $.ctxmg.fillStyle = "hsla(0, 0%, 100%, 0.5)";
   $.ctxmg.fill();
   let progressBar = {
-    x: progressText.ex + 10,
+    x: progressText.ex + 8,
     y: progressText.sy,
-    width: healthBar.width,
+    width: 68,
     height: healthBar.height,
   };
   $.ctxmg.fillStyle = "hsla(0, 0%, 20%, 1)";
@@ -984,82 +1077,103 @@ $.mouseupcb = function (e) {
 };
 
 $.keydowncb = function (e) {
-  e = e.keyCode ? e.keyCode : e.which;
-  if (e === 38 || e === 87) {
+  const code = e.keyCode ? e.keyCode : e.which;
+  if (code === 9 && $.state === "affix_draft") {
+    e.preventDefault();
+  }
+  if (code === 38 || code === 87) {
     $.keys.state.up = 1;
   }
-  if (e === 39 || e === 68) {
+  if (code === 39 || code === 68) {
     $.keys.state.right = 1;
   }
-  if (e === 40 || e === 83) {
+  if (code === 40 || code === 83) {
     $.keys.state.down = 1;
   }
-  if (e === 37 || e === 65) {
+  if (code === 37 || code === 65) {
     $.keys.state.left = 1;
   }
-  if (e === 77) {
+  if (code === 77) {
     $.keys.state.m = 1;
   }
-  if (e === 80) {
+  if (code === 80) {
     $.keys.state.p = 1;
   }
-  if (e === 70) {
+  if (code === 70) {
     $.keys.state.f = 1;
   }
-  if (e === 27) {
+  if (code === 27) {
     $.keys.state.esc = 1;
   }
-  if (e === 32) {
+  if (code === 32) {
     $.keys.state.space = 1;
   }
-  if (e === 81) {
+  if (code === 81) {
     $.keys.state.q = 1;
   }
-  if (e === 13) {
+  if (code === 13) {
     $.keys.state.enter = 1;
   }
-  if (e >= 49 && e <= 53) {
-    $.keys.state["k" + (e - 48)] = 1;
+  if (code === 82) {
+    $.keys.state.r = 1;
+  }
+  if (code === 66) {
+    $.keys.state.b = 1;
+  }
+  if (code === 9) {
+    $.keys.state.tab = 1;
+  }
+  if (code >= 49 && code <= 53) {
+    $.keys.state["k" + (code - 48)] = 1;
   }
 };
 
 $.keyupcb = function (e) {
-  e = e.keyCode ? e.keyCode : e.which;
-  if (e === 38 || e === 87) {
+  const code = e.keyCode ? e.keyCode : e.which;
+  if (code === 38 || code === 87) {
     $.keys.state.up = 0;
   }
-  if (e === 39 || e === 68) {
+  if (code === 39 || code === 68) {
     $.keys.state.right = 0;
   }
-  if (e === 40 || e === 83) {
+  if (code === 40 || code === 83) {
     $.keys.state.down = 0;
   }
-  if (e === 37 || e === 65) {
+  if (code === 37 || code === 65) {
     $.keys.state.left = 0;
   }
-  if (e === 77) {
+  if (code === 77) {
     $.keys.state.m = 0;
   }
-  if (e === 80) {
+  if (code === 80) {
     $.keys.state.p = 0;
   }
-  if (e === 70) {
+  if (code === 70) {
     $.keys.state.f = 0;
   }
-  if (e === 27) {
+  if (code === 27) {
     $.keys.state.esc = 0;
   }
-  if (e === 32) {
+  if (code === 32) {
     $.keys.state.space = 0;
   }
-  if (e === 81) {
+  if (code === 81) {
     $.keys.state.q = 0;
   }
-  if (e === 13) {
+  if (code === 13) {
     $.keys.state.enter = 0;
   }
-  if (e >= 49 && e <= 53) {
-    $.keys.state["k" + (e - 48)] = 0;
+  if (code === 82) {
+    $.keys.state.r = 0;
+  }
+  if (code === 66) {
+    $.keys.state.b = 0;
+  }
+  if (code === 9) {
+    $.keys.state.tab = 0;
+  }
+  if (code >= 49 && code <= 53) {
+    $.keys.state["k" + (code - 48)] = 0;
   }
 };
 
@@ -1278,6 +1392,9 @@ $.updatePowerupTimers = function () {
 $.spawnPowerup = function (x, y) {
   let maxPowerups = 10;
   let chance = 0.1;
+  if ($.affixEngine) {
+    chance += $.affixEngine.getStacks("magnet_field") * 0.03;
+  }
   let totalPowerupsActive = $.powerupTimers.reduce((acc, curr) => {
     return acc + (curr > 0 ? 1 : 0);
   }, 0);
@@ -1325,7 +1442,16 @@ $.setState = function (state) {
   if ($.ui && $.ui.heroSelect && state !== "hero_select") {
     $.ui.heroSelect.close();
   }
-  if ($.ui && $.ui.overlay && state !== "hero_select" && state !== "map_select" && state !== "affix_draft" && state !== "codex" && state !== "armory") {
+  if (
+    $.ui &&
+    $.ui.overlay &&
+    state !== "hero_select" &&
+    state !== "map_select" &&
+    state !== "affix_draft" &&
+    state !== "gameover" &&
+    state !== "codex" &&
+    state !== "armory"
+  ) {
     $.ui.overlay.hide();
   }
 
@@ -1495,54 +1621,40 @@ $.setState = function (state) {
     $.buttons.push(menuButton);
   }
 
+  if (state == "affix_draft") {
+    $.pauseClock();
+    for (let k in $.keys.state) {
+      $.keys.state[k] = 0;
+    }
+    if ($.touchInput) {
+      $.touchInput.reset();
+    }
+    $.screenshot = $.ctxmg.getImageData(0, 0, $.cw, $.ch);
+    if ($.ui && $.ui.affixDraft) {
+      $.ui.affixDraft.open();
+    }
+  }
+
   if (state == "play") {
     $.resumeClock();
   }
 
   if (state == "gameover") {
     $.mouse.down = 0;
+    if ($.telemetry) {
+      $.telemetry.finalize();
+    }
 
     $.screenshot = $.ctxmg.getImageData(0, 0, $.cw, $.ch);
-    let resumeButton = new $.Button({
-      x: $.cw / 2 + 1,
-      y: 410,
-      lockedWidth: 299,
-      lockedHeight: 40,
-      scale: 2,
-      title: "PLAY AGAIN",
-      action: function () {
-        $.reset();
-        $.audio.play("levelup");
-        $.setState("play");
-      },
-    });
-    $.buttons.push(resumeButton);
 
-    let heroesButton = new $.Button({
-      x: $.cw / 2 + 1,
-      y: resumeButton.ey + 34,
-      lockedWidth: 299,
-      lockedHeight: 40,
-      scale: 2,
-      title: "CHANGE HERO",
-      action: function () {
-        $.setState("hero_select");
-      },
-    });
-    $.buttons.push(heroesButton);
-
-    let menuButton = new $.Button({
-      x: $.cw / 2 + 1,
-      y: heroesButton.ey + 34,
-      lockedWidth: 299,
-      lockedHeight: 40,
-      scale: 2,
-      title: "MENU",
-      action: function () {
-        $.setState("menu");
-      },
-    });
-    $.buttons.push(menuButton);
+    const bonusMult =
+      1 +
+      (($.storage.metaUpgrades && $.storage.metaUpgrades.stardustBonus) || 0) *
+        0.1;
+    const earnedStardust = Math.round(
+      (Math.floor($.score / 120) + ($.level.current + 1) * 5) * bonusMult
+    );
+    $.storage.stardust = ($.storage.stardust || 0) + earnedStardust;
 
     $.storage["score"] = Math.max($.storage["score"], $.score);
     $.storage["level"] = Math.max($.storage["level"], $.level.current);
@@ -1551,7 +1663,41 @@ $.setState = function (state) {
     $.storage["bullets"] += $.bulletsFired;
     $.storage["powerups"] += $.powerupsCollected;
     $.storage["time"] += Math.floor($.elapsed);
+
+    if ($.storage.codex && $._runEnemyKills) {
+      const ek = $.storage.codex.enemyKills || {};
+      for (let k in $._runEnemyKills) {
+        ek[k] = (ek[k] || 0) + $._runEnemyKills[k];
+      }
+      $.storage.codex.enemyKills = ek;
+    }
+
+    if (!Array.isArray($.storage.runHistory)) {
+      $.storage.runHistory = [];
+    }
+    $.storage.runHistory.unshift({
+      date: Date.now(),
+      heroId: $.selectedHeroId || "vanguard",
+      mapId: ($.currentMap && $.currentMap.id) || "sector_01",
+      score: $.score,
+      wave: $.level.current + 1,
+      xpLevel: $.xp ? $.xp.level : 1,
+      kills: $.kills,
+      durationSec: Math.round(($.elapsed * (1000 / 60)) / 1000),
+      victory: false,
+    });
+    if ($.storage.runHistory.length > 10) {
+      $.storage.runHistory.length = 10;
+    }
+
     $.updateStorage();
+
+    if ($.ui && $.ui.summary) {
+      $.ui.summary.open({
+        victory: false,
+        earnedStardust: earnedStardust,
+      });
+    }
   }
 
   // set state
@@ -1831,7 +1977,22 @@ $.setupStates = function () {
     while (i--) {
       $.bullets[i].update(i);
     }
+    if ($.xpOrbSystem) {
+      $.xpOrbSystem.update();
+    }
+    if ($.affixEngine) {
+      $.affixEngine.update();
+    }
+    if ($.telemetry) {
+      $.telemetry.update();
+    }
     $.hero.update();
+
+    if ($.pendingDrafts > 0 && $.hero.life > 0) {
+      $.pendingDrafts--;
+      $.setState("affix_draft");
+      return;
+    }
 
     // render entities
     $.clearScreen();
@@ -1865,6 +2026,9 @@ $.setupStates = function () {
     while (i--) {
       $.powerups[i].render(i);
     }
+    if ($.xpOrbSystem) {
+      $.xpOrbSystem.render();
+    }
     i = $.particleEmitters.length;
     while (i--) {
       $.particleEmitters[i].render(i);
@@ -1876,6 +2040,9 @@ $.setupStates = function () {
     i = $.bullets.length;
     while (i--) {
       $.bullets[i].render(i);
+    }
+    if ($.affixEngine) {
+      $.affixEngine.render();
     }
     if ($.skillSystem) {
       $.skillSystem.render($.hero);
@@ -1981,73 +2148,29 @@ $.setupStates = function () {
     }
   };
 
+  $.states["affix_draft"] = function () {
+    $.clearScreen();
+    if ($.screenshot) {
+      $.ctxmg.putImageData($.screenshot, 0, 0);
+    }
+    if ($.ui && $.ui.affixDraft) {
+      if ($.keys.pressed.k1) $.ui.affixDraft.chooseSlot(0);
+      else if ($.keys.pressed.k2) $.ui.affixDraft.chooseSlot(1);
+      else if ($.keys.pressed.k3) $.ui.affixDraft.chooseSlot(2);
+      else if ($.keys.pressed.r) $.ui.affixDraft.handleReroll();
+      else if ($.keys.pressed.tab) $.ui.affixDraft.toggleBuildView();
+    }
+  };
+
   $.states["gameover"] = function () {
     $.clearScreen();
-    $.ctxmg.putImageData($.screenshot, 0, 0);
-
-    $.updateAndRenderButtons();
-
-    $.ctxmg.beginPath();
-    let gameoverTitle = $.text({
-      ctx: $.ctxmg,
-      x: $.cw / 2,
-      y: 150,
-      text: "GAME OVER",
-      hspacing: 4,
-      vspacing: 1,
-      halign: "center",
-      valign: "bottom",
-      scale: 10,
-      snap: 1,
-      render: 1,
-    });
-    $.ctxmg.fillStyle = "hsl(0, 100%, 60%)";
-    $.ctxmg.fill();
-
-    $.ctxmg.beginPath();
-    let gameoverStatsKeys = $.text({
-      ctx: $.ctxmg,
-      x: $.cw / 2 - 10,
-      y: gameoverTitle.ey + 51,
-      text: "SCORE\nLEVEL\nKILLS\nBULLETS\nPOWERUPS\nTIME",
-      hspacing: 1,
-      vspacing: 17,
-      halign: "right",
-      valign: "top",
-      scale: 2,
-      snap: 1,
-      render: 1,
-    });
-    $.ctxmg.fillStyle = "hsla(0, 0%, 100%, 0.5)";
-    $.ctxmg.fill();
-
-    $.ctxmg.beginPath();
-    let gameoverStatsValues = $.text({
-      ctx: $.ctxmg,
-      x: $.cw / 2 + 10,
-      y: gameoverTitle.ey + 51,
-      text:
-        $.util.commas($.score) +
-        "\n" +
-        ($.level.current + 1) +
-        "\n" +
-        $.util.commas($.kills) +
-        "\n" +
-        $.util.commas($.bulletsFired) +
-        "\n" +
-        $.util.commas($.powerupsCollected) +
-        "\n" +
-        $.util.convertTime(($.elapsed * (1000 / 60)) / 1000),
-      hspacing: 1,
-      vspacing: 17,
-      halign: "left",
-      valign: "top",
-      scale: 2,
-      snap: 1,
-      render: 1,
-    });
-    $.ctxmg.fillStyle = "#fff";
-    $.ctxmg.fill();
+    if ($.screenshot) {
+      $.ctxmg.putImageData($.screenshot, 0, 0);
+    }
+    if ($.ui && $.ui.summary) {
+      if ($.keys.pressed.enter) $.ui.summary.playAgain();
+      else if ($.keys.pressed.esc) $.ui.summary.toMenu();
+    }
   };
 };
 

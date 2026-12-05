@@ -6,7 +6,13 @@ $.ParticleEmitter = function (opt) {
     this[k] = opt[k];
   }
   this.particles = [];
-  for (let i = 0; i < this.count; i++) {
+  const activeEmitters = $.particleEmitters ? $.particleEmitters.length : 0;
+  if (activeEmitters > 85) {
+    return;
+  }
+  const effectiveCount =
+    activeEmitters > 50 ? Math.max(1, Math.floor(this.count / 2)) : this.count;
+  for (let i = 0; i < effectiveCount; i++) {
     let radius = Math.sqrt(Math.random()) * this.spawnRange;
     let angle = Math.random() * $.tau;
     let x = this.x + Math.cos(angle) * radius;

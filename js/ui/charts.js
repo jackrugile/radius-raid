@@ -109,9 +109,9 @@ $.charts = {
       opts.maxVal ||
       items.reduce((m, it) => Math.max(m, it.value), 1);
 
-    const padL = 96;
-    const padR = 54;
-    const padT = 12;
+    const padL = 74;
+    const padR = 92;
+    const padT = 10;
     const rowH = Math.min(28, (h - padT * 2) / items.length);
     const barWMax = w - padL - padR;
 
