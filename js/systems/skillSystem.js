@@ -36,6 +36,9 @@ $.skillSystem = {
     }
 
     hero.skillCharges--;
+    if ($._ftue) {
+      $._ftue.skillUsed = true;
+    }
     handler(hero);
 
     if ($.hookBus) {

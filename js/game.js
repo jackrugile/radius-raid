@@ -69,6 +69,7 @@ $.init = function () {
       k4: 0,
       k5: 0,
       k6: 0,
+      c: 0,
     },
     pressed: {
       up: 0,
@@ -91,7 +92,9 @@ $.init = function () {
       k4: 0,
       k5: 0,
       k6: 0,
+      c: 0,
     },
+    _latched: {},
   };
   $.okeys = {};
   $.mouse = {
@@ -233,6 +236,12 @@ $.reset = function () {
   $._runEnemyKills = {};
   $.runFinalized = false;
   $._settledRun = null;
+  $._ftue = {
+    movedDist: 0,
+    lastX: null,
+    lastY: null,
+    skillUsed: false,
+  };
   if ($.hookBus) {
     $.hookBus.clear();
   }
@@ -959,6 +968,195 @@ $.renderInterface = function () {
   });
   $.ctxmg.fillStyle = "hsla(0, 0%, 100%, 1)";
   $.ctxmg.fill();
+
+  if (typeof $.renderOffscreenIndicators === "function") {
+    $.renderOffscreenIndicators();
+  }
+  if (typeof $.renderFtueHints === "function") {
+    $.renderFtueHints();
+  }
+};
+
+/*==============================================================================
+Offscreen High-Danger Warning Arrows
+==============================================================================*/
+$.renderOffscreenIndicators = function () {
+  if (
+    $.storage &&
+    $.storage.settings &&
+    $.storage.settings.showOffscreenIndicators === false
+  ) {
+    return;
+  }
+  if (!$.enemies || $.enemies.length === 0) {
+    return;
+  }
+
+  const camCx = -$.screen.x + $.cw / 2;
+  const camCy = -$.screen.y + $.ch / 2;
+  const threats = [];
+
+  for (let i = 0; i < $.enemies.length; i++) {
+    const e = $.enemies[i];
+    if (!e || e.life <= 0 || e.inView) {
+      continue;
+    }
+    let prio = 0;
+    let color = "#ff9d5c";
+    let size = 6;
+    if (e.isBoss) {
+      prio = 3;
+      color = "#ff4b5c";
+      size = 10;
+    } else if (e.isElite) {
+      prio = 2;
+      color = "#ffd866";
+      size = 8;
+    } else if (e.type === 12 || e.type === 6 || e.type === 10) {
+      prio = 1;
+      color = "#ff9d5c";
+      size = 6.5;
+    }
+    if (prio > 0) {
+      const dist = $.util.distance(camCx, camCy, e.x, e.y);
+      threats.push({ e, prio, color, size, dist });
+    }
+  }
+
+  if (threats.length === 0) {
+    return;
+  }
+  threats.sort((a, b) => b.prio - a.prio || a.dist - b.dist);
+  const count = Math.min(6, threats.length);
+
+  const minX = 24;
+  const maxX = $.cw - 24;
+  const minY = 56;
+  const maxY = $.ch - 26;
+  const halfW = (maxX - minX) / 2;
+  const halfH = (maxY - minY) / 2;
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const pulse = 0.72 + Math.sin($.tick * 0.25) * 0.25;
+
+  for (let i = 0; i < count; i++) {
+    const item = threats[i];
+    const dx = item.e.x - camCx;
+    const dy = item.e.y - camCy;
+    const ang = Math.atan2(dy, dx);
+    const sx = Math.abs(dx) > 0.001 ? halfW / Math.abs(dx) : Infinity;
+    const sy = Math.abs(dy) > 0.001 ? halfH / Math.abs(dy) : Infinity;
+    const t = Math.min(sx, sy);
+    let ix = cx + dx * t;
+    let iy = cy + dy * t;
+
+    // Avoid overlapping bottom-left minimap box
+    if (
+      $.minimap &&
+      ix < $.minimap.x + $.minimap.width + 20 &&
+      iy > $.minimap.y - 16
+    ) {
+      iy = $.minimap.y - 18;
+    }
+
+    const sz = item.size;
+    $.ctxmg.save();
+    $.ctxmg.translate(ix, iy);
+    $.ctxmg.rotate(ang);
+    $.ctxmg.globalAlpha = pulse;
+    $.ctxmg.fillStyle = item.color;
+    $.ctxmg.beginPath();
+    $.ctxmg.moveTo(sz, 0);
+    $.ctxmg.lineTo(-sz * 0.85, -sz * 0.72);
+    $.ctxmg.lineTo(-sz * 0.45, 0);
+    $.ctxmg.lineTo(-sz * 0.85, sz * 0.72);
+    $.ctxmg.closePath();
+    $.ctxmg.fill();
+    $.ctxmg.lineWidth = 1.5;
+    $.ctxmg.strokeStyle = "#ffffff";
+    $.ctxmg.stroke();
+    $.ctxmg.restore();
+  }
+};
+
+/*==============================================================================
+FTUE First-60s Non-Blocking Micro Hints (rounds === 0 only)
+==============================================================================*/
+$.renderFtueHints = function () {
+  if (
+    !$.storage ||
+    ($.storage.rounds || 0) > 0 ||
+    !$.waveSystem ||
+    $.waveSystem.wave > 1 ||
+    !$.hero ||
+    $.hero.life <= 0
+  ) {
+    return;
+  }
+  const f = $._ftue;
+  if (!f) {
+    return;
+  }
+  if (f.lastX === null) {
+    f.lastX = $.hero.x;
+    f.lastY = $.hero.y;
+  } else {
+    f.movedDist += $.util.distance(f.lastX, f.lastY, $.hero.x, $.hero.y);
+    f.lastX = $.hero.x;
+    f.lastY = $.hero.y;
+  }
+
+  let msg = "";
+  if (f.movedDist < 90) {
+    msg = "WASD / DIRECTION KEYS TO MOVE";
+  } else if ($.bulletsFired < 8 && !$.autoFire) {
+    msg = "LMB TO FIRE  -  PRESS [Q] AUTO FIRE";
+  } else if (
+    $.xp &&
+    $.xp.level === 1 &&
+    $.xp.current === 0 &&
+    $.xpOrbs &&
+    $.xpOrbs.length > 0
+  ) {
+    msg = "COLLECT BLUE XP ORBS TO LEVEL UP";
+  } else if (
+    $.hero.skillCharges > 0 &&
+    !f.skillUsed &&
+    $.enemies &&
+    $.enemies.length >= 3
+  ) {
+    msg = "PRESS [SPACE] OR RMB FOR SKILL";
+  }
+
+  if (!msg) {
+    return;
+  }
+
+  const w = Math.min(360, $.cw - 160);
+  const x = $.cw / 2 - w / 2;
+  const y = $.ch - 74;
+  $.ctxmg.fillStyle = "hsla(200, 40%, 8%, 0.78)";
+  $.ctxmg.fillRect(x, y, w, 20);
+  $.ctxmg.strokeStyle = "hsla(195, 100%, 65%, 0.55)";
+  $.ctxmg.lineWidth = 1;
+  $.ctxmg.strokeRect(x + 0.5, y + 0.5, w - 1, 19);
+
+  $.ctxmg.beginPath();
+  $.text({
+    ctx: $.ctxmg,
+    x: $.cw / 2,
+    y: y + 10,
+    text: msg,
+    hspacing: 1,
+    vspacing: 0,
+    halign: "center",
+    valign: "center",
+    scale: 1,
+    snap: 1,
+    render: 1,
+  });
+  $.ctxmg.fillStyle = "#bfefff";
+  $.ctxmg.fill();
 };
 
 $.renderSkillHud = function () {
@@ -1243,6 +1441,9 @@ $.mousescreen = function () {
 };
 
 $.mousedowncb = function (e) {
+  if ($.audioEngine) {
+    $.audioEngine.ensureContext();
+  }
   if ($.ui && $.ui.overlay && $.ui.overlay.isOpen()) {
     return;
   }
@@ -1264,54 +1465,66 @@ $.mouseupcb = function (e) {
 };
 
 $.keydowncb = function (e) {
+  if ($.audioEngine) {
+    $.audioEngine.ensureContext();
+  }
   const code = e.keyCode ? e.keyCode : e.which;
+  const pressKey = function (name) {
+    if (!$.keys.state[name]) {
+      $.keys._latched[name] = 1;
+    }
+    $.keys.state[name] = 1;
+  };
+  if (code === 67) {
+    pressKey("c");
+  }
   if (code === 9 && $.state === "affix_draft") {
     e.preventDefault();
   }
   if (code === 38 || code === 87) {
-    $.keys.state.up = 1;
+    pressKey("up");
   }
   if (code === 39 || code === 68) {
-    $.keys.state.right = 1;
+    pressKey("right");
   }
   if (code === 40 || code === 83) {
-    $.keys.state.down = 1;
+    pressKey("down");
   }
   if (code === 37 || code === 65) {
-    $.keys.state.left = 1;
+    pressKey("left");
   }
   if (code === 77) {
-    $.keys.state.m = 1;
+    pressKey("m");
   }
   if (code === 80) {
-    $.keys.state.p = 1;
+    pressKey("p");
   }
   if (code === 70) {
-    $.keys.state.f = 1;
+    pressKey("f");
   }
   if (code === 27) {
-    $.keys.state.esc = 1;
+    pressKey("esc");
   }
   if (code === 32) {
-    $.keys.state.space = 1;
+    pressKey("space");
   }
   if (code === 81) {
-    $.keys.state.q = 1;
+    pressKey("q");
   }
   if (code === 13) {
-    $.keys.state.enter = 1;
+    pressKey("enter");
   }
   if (code === 82) {
-    $.keys.state.r = 1;
+    pressKey("r");
   }
   if (code === 66) {
-    $.keys.state.b = 1;
+    pressKey("b");
   }
   if (code === 9) {
-    $.keys.state.tab = 1;
+    pressKey("tab");
   }
   if (code >= 49 && code <= 54) {
-    $.keys.state["k" + (code - 48)] = 1;
+    pressKey("k" + (code - 48));
   }
 };
 
@@ -1358,6 +1571,9 @@ $.keyupcb = function (e) {
   }
   if (code === 9) {
     $.keys.state.tab = 0;
+  }
+  if (code === 67) {
+    $.keys.state.c = 0;
   }
   if (code >= 49 && code <= 54) {
     $.keys.state["k" + (code - 48)] = 0;
@@ -1472,8 +1688,14 @@ $.updateScreen = function () {
   if ($.rumble.level > 0) {
     $.rumble.level -= $.rumble.decay * $.dt;
     $.rumble.level = Math.max(0, $.rumble.level);
-    $.rumble.x = $.util.rand(-$.rumble.level, $.rumble.level);
-    $.rumble.y = $.util.rand(-$.rumble.level, $.rumble.level);
+    const shakeOn =
+      !$.storage ||
+      !$.storage.settings ||
+      $.storage.settings.screenShake !== false;
+    if (shakeOn) {
+      $.rumble.x = $.util.rand(-$.rumble.level, $.rumble.level);
+      $.rumble.y = $.util.rand(-$.rumble.level, $.rumble.level);
+    }
   }
 
   // animate background canvases
@@ -1641,6 +1863,12 @@ $.finalizeRun = function (isVictory) {
   }
   const rec = $.storage.records[mapId] || {};
   rec.cleared = rec.cleared || !!isVictory;
+  if (isVictory) {
+    if (!rec.heroes || typeof rec.heroes !== "object") {
+      rec.heroes = {};
+    }
+    rec.heroes[$.selectedHeroId || "vanguard"] = true;
+  }
   rec.bestWave = Math.max(rec.bestWave || 0, wave);
   rec.bestScore = Math.max(rec.bestScore || 0, $.score);
   $.storage.records[mapId] = rec;
@@ -1742,6 +1970,12 @@ $.setState = function (state) {
   if ($.ui && $.ui.market && state !== "black_market") {
     $.ui.market.close();
   }
+  if ($.ui && $.ui.armory && state !== "armory") {
+    $.ui.armory.close();
+  }
+  if ($.ui && $.ui.codex && state !== "codex") {
+    $.ui.codex.close();
+  }
   if (
     $.ui &&
     $.ui.overlay &&
@@ -1766,10 +2000,9 @@ $.setState = function (state) {
 
     let playButton = new $.Button({
       x: $.cw / 2 + 1,
-      // y: $.ch / 2 + 26,
-      y: $.ch - 174,
+      y: $.ch - 196,
       lockedWidth: 299,
-      lockedHeight: 49,
+      lockedHeight: 46,
       scale: 3,
       title: "PLAY",
       action: function () {
@@ -1778,12 +2011,40 @@ $.setState = function (state) {
     });
     $.buttons.push(playButton);
 
+    let armoryButton = new $.Button({
+      x: $.cw / 2 - 76,
+      y: playButton.ey + 27,
+      lockedWidth: 146,
+      lockedHeight: 44,
+      scale: 2,
+      title: "ARMORY",
+      action: function () {
+        if ($.ui && $.ui.armory) $.ui.armory._returnState = "menu";
+        $.setState("armory");
+      },
+    });
+    $.buttons.push(armoryButton);
+
+    let codexButton = new $.Button({
+      x: $.cw / 2 + 78,
+      y: playButton.ey + 27,
+      lockedWidth: 146,
+      lockedHeight: 44,
+      scale: 2,
+      title: "CODEX",
+      action: function () {
+        if ($.ui && $.ui.codex) $.ui.codex._returnState = "menu";
+        $.setState("codex");
+      },
+    });
+    $.buttons.push(codexButton);
+
     let statsButton = new $.Button({
       x: $.cw / 2 + 1,
-      y: playButton.ey + 25,
+      y: armoryButton.ey + 28,
       lockedWidth: 299,
-      lockedHeight: 49,
-      scale: 3,
+      lockedHeight: 40,
+      scale: 2,
       title: "STATS",
       action: function () {
         $.setState("stats");
@@ -1793,16 +2054,30 @@ $.setState = function (state) {
 
     let creditsButton = new $.Button({
       x: $.cw / 2 + 1,
-      y: statsButton.ey + 26,
+      y: statsButton.ey + 24,
       lockedWidth: 299,
-      lockedHeight: 49,
-      scale: 3,
+      lockedHeight: 40,
+      scale: 2,
       title: "CREDITS",
       action: function () {
         $.setState("credits");
       },
     });
     $.buttons.push(creditsButton);
+  }
+
+  if (state == "armory") {
+    $.mouse.down = 0;
+    if ($.ui && $.ui.armory) {
+      $.ui.armory.open();
+    }
+  }
+
+  if (state == "codex") {
+    $.mouse.down = 0;
+    if ($.ui && $.ui.codex) {
+      $.ui.codex.open();
+    }
   }
 
   if (state == "hero_select") {
@@ -2053,6 +2328,49 @@ $.setupStates = function () {
     });
     $.ctxmg.fillStyle = "#fff";
     $.ctxmg.fill();
+
+    if ($.keys.pressed.enter) {
+      $.setState("hero_select");
+    } else if ($.keys.pressed.c) {
+      if ($.ui && $.ui.codex) $.ui.codex._returnState = "menu";
+      $.setState("codex");
+    }
+  };
+
+  $.states["armory"] = function () {
+    $.clearScreen();
+    $.updateScreen();
+    if ($.ui && $.ui.armory) {
+      const order = $.definitions.metaUpgradeOrder || [];
+      for (let idx = 0; idx < order.length; idx++) {
+        if ($.keys.pressed["k" + (idx + 1)]) {
+          $.ui.armory.buyUpgrade(order[idx]);
+          break;
+        }
+      }
+      if ($.keys.pressed.r) {
+        $.ui.armory.refundAll();
+      } else if ($.keys.pressed.esc) {
+        $.ui.armory.goBack();
+      }
+    }
+  };
+
+  $.states["codex"] = function () {
+    $.clearScreen();
+    $.updateScreen();
+    if ($.ui && $.ui.codex) {
+      const tabs = ["enemies", "bosses", "affixes", "matrix"];
+      for (let idx = 0; idx < tabs.length; idx++) {
+        if ($.keys.pressed["k" + (idx + 1)]) {
+          $.ui.codex.switchTab(tabs[idx]);
+          break;
+        }
+      }
+      if ($.keys.pressed.esc) {
+        $.ui.codex.goBack();
+      }
+    }
   };
 
   $.states["hero_select"] = function () {
@@ -2557,8 +2875,11 @@ $.loop = function () {
 
   // setup the pressed state for all keys
   for (let k in $.keys.state) {
-    if ($.keys.state[k] && !$.okeys[k]) {
+    if (($.keys.state[k] && !$.okeys[k]) || ($.keys._latched && $.keys._latched[k])) {
       $.keys.pressed[k] = 1;
+      if ($.keys._latched) {
+        $.keys._latched[k] = 0;
+      }
     } else {
       $.keys.pressed[k] = 0;
     }
@@ -2579,12 +2900,23 @@ $.loop = function () {
     $.resizecb();
   }
 
-  // always listen for mute toggle
+  // always listen for mute toggle & BGM toggle
   if ($.keys.pressed.m) {
     $.mute = !$.mute;
-    Howler.mute($.mute);
+    if (typeof Howler !== "undefined" && Howler && Howler.mute) {
+      Howler.mute($.mute);
+    }
+    if ($.audio && $.audio.syncMute) {
+      $.audio.syncMute();
+    }
     $.storage["mute"] = $.mute;
     $.updateStorage();
+  }
+  if ($.keys.pressed.b && $.state !== "affix_draft" && $.audioEngine) {
+    $.audioEngine.toggleBgm();
+    if ($.state === "armory" && $.ui && $.ui.armory) {
+      $.ui.armory.renderDOM();
+    }
   }
 
   // move current keys into old keys

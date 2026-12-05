@@ -48,6 +48,12 @@ $.ui.heroSelect = {
   },
 
   deploy: function () {
+    if (!$.isHeroUnlocked(this._selectedId)) {
+      if ($.audio) {
+        $.audio.play("takingDamage").rate(1.6);
+      }
+      return;
+    }
     if ($.storage) {
       $.storage.lastSelectedHero = this._selectedId;
       $.updateStorage();
@@ -58,6 +64,17 @@ $.ui.heroSelect = {
       $.audio.play("click");
     }
     $.setState("map_select");
+  },
+
+  buy: function (heroId) {
+    if ($.buyHero(heroId)) {
+      if ($.audio) {
+        $.audio.play("levelup");
+      }
+      this.renderDOM();
+    } else if ($.audio) {
+      $.audio.play("takingDamage").rate(1.6);
+    }
   },
 
   renderDOM: function () {
@@ -76,18 +93,31 @@ $.ui.heroSelect = {
       const id = order[i];
       const h = heroes[id];
       const isSelected = id === this._selectedId;
+      const isUnlocked = $.isHeroUnlocked ? $.isHeroUnlocked(id) : true;
       const hColor = `hsl(${h.colorTheme.hue}, ${h.colorTheme.saturation}%, ${h.colorTheme.lightness}%)`;
       listHtml += `
-        <button class="hs-card ${isSelected ? "active" : ""}" data-hero-id="${id}" style="--hero-accent: ${hColor}">
+        <button class="hs-card ${isSelected ? "active" : ""} ${
+        isUnlocked ? "" : "locked"
+      }" data-hero-id="${id}" style="--hero-accent: ${hColor}">
           <canvas class="hs-mini-icon" id="hs-icon-${id}" width="32" height="32"></canvas>
           <div class="hs-card-meta">
             <div class="hs-card-title">[${i + 1}] ${h.name} <span class="hs-en">${h.enName}</span></div>
             <div class="hs-card-role">${h.role}</div>
-            <div class="hs-card-unlock">${h.unlockCost === 0 ? "初始解锁" : h.unlockHint + " · 试玩开放"}</div>
+            <div class="hs-card-unlock">${isUnlocked ? "已解锁 · READY" : h.unlockHint}</div>
           </div>
         </button>
       `;
     }
+
+    const activeUnlocked = $.isHeroUnlocked ? $.isHeroUnlocked(this._selectedId) : true;
+    const lockBannerHtml = activeUnlocked
+      ? ""
+      : `<div class="hs-lock-hint">解锁条件：${activeHero.unlockHint}</div>`;
+    const footerActions = activeUnlocked
+      ? `<button class="rr-btn hs-deploy-btn" id="hs-btn-deploy">开始出击 · DEPLOY &gt;</button>`
+      : `<button class="rr-btn ms-buy-btn" id="hs-btn-buy" ${
+          stardust >= (activeHero.unlockCost || 0) ? "" : "disabled"
+        }>支付 ${activeHero.unlockCost} ★ 解锁</button>`;
 
     const firePerSec = (60 / activeHero.weapon.fireRateTickMax).toFixed(1);
     const critPct = Math.round((activeHero.weapon.critChance || 0) * 100);
@@ -96,12 +126,14 @@ $.ui.heroSelect = {
       <div class="rr-backdrop"></div>
       <div class="rr-panel hs-container" style="--hero-accent: ${themeColor}">
         <div class="hs-header">
-          <button class="rr-btn hs-back-btn" id="hs-btn-back">&lt; 返回菜单</button>
-          <div class="hs-title">选择你的矢量战机 · HERO HANGAR</div>
+          <button class="rr-btn hs-back-btn" id="hs-btn-back">&lt; 菜单</button>
+          <div class="hs-title">矢量机库 · HANGAR</div>
           <div class="hs-header-right">
-            <button class="rr-btn hs-toggle-btn" id="hs-btn-autofire">[Q] 自动射击: ${autoFireOn ? "开" : "关"}</button>
-            <button class="rr-btn hs-toggle-btn" id="hs-btn-touch">触控: ${touchMode}</button>
-            <div class="hs-stardust">★ 星尘: <span>${stardust}</span></div>
+            <button class="rr-btn hs-toggle-btn" id="hs-btn-armory">工坊</button>
+            <button class="rr-btn hs-toggle-btn" id="hs-btn-codex">图鉴</button>
+            <button class="rr-btn hs-toggle-btn" id="hs-btn-autofire">[Q] 射击:${autoFireOn ? "开" : "关"}</button>
+            <button class="rr-btn hs-toggle-btn" id="hs-btn-touch">${touchMode}</button>
+            <div class="hs-stardust">★ <span>${stardust}</span></div>
           </div>
         </div>
 
@@ -112,11 +144,11 @@ $.ui.heroSelect = {
             <div class="hs-visual-row">
               <div class="hs-preview-box">
                 <div class="hs-box-label">LIVE PREVIEW · 实机演示</div>
-                <canvas id="hs-preview-canvas" width="230" height="140"></canvas>
+                <canvas id="hs-preview-canvas" width="230" height="126"></canvas>
               </div>
               <div class="hs-radar-box">
                 <div class="hs-box-label">CAPABILITY RADAR · 六维能力</div>
-                <canvas id="hs-radar-canvas" width="210" height="145"></canvas>
+                <canvas id="hs-radar-canvas" width="210" height="130"></canvas>
               </div>
             </div>
 
@@ -148,10 +180,11 @@ $.ui.heroSelect = {
                 <div class="hs-ab-body">${activeHero.passive.desc}</div>
               </div>
             </div>
+            ${lockBannerHtml}
 
             <div class="hs-footer">
               <div class="hs-hint">快捷键: [1-5] 切换 · [ENTER] 出击 · [ESC] 返回</div>
-              <button class="rr-btn hs-deploy-btn" id="hs-btn-deploy">开始出击 · DEPLOY &gt;</button>
+              <div class="hs-footer-actions">${footerActions}</div>
             </div>
           </div>
         </div>
@@ -190,6 +223,31 @@ $.ui.heroSelect = {
       deployBtn.addEventListener("click", () => {
         if ($.audio) $.audio.play("click");
         this.deploy();
+      });
+    }
+
+    const buyBtn = root.querySelector("#hs-btn-buy");
+    if (buyBtn) {
+      buyBtn.addEventListener("click", () => this.buy(this._selectedId));
+    }
+
+    const armoryBtn = root.querySelector("#hs-btn-armory");
+    if (armoryBtn) {
+      armoryBtn.addEventListener("click", () => {
+        if ($.audio) $.audio.play("click");
+        this.close();
+        if ($.ui.armory) $.ui.armory._returnState = "hero_select";
+        $.setState("armory");
+      });
+    }
+
+    const codexBtn = root.querySelector("#hs-btn-codex");
+    if (codexBtn) {
+      codexBtn.addEventListener("click", () => {
+        if ($.audio) $.audio.play("click");
+        this.close();
+        if ($.ui.codex) $.ui.codex._returnState = "hero_select";
+        $.setState("codex");
       });
     }
 

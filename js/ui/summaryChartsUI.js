@@ -131,6 +131,7 @@ $.ui.summary = {
             res.canEndless ? "" : "sum-btn-primary"
           }" id="sum-btn-again">再来一局 [ENTER]</button>
           <button class="rr-btn" id="sum-btn-hero">更换战机</button>
+          <button class="rr-btn" id="sum-btn-armory">星尘工坊</button>
           <button class="rr-btn" id="sum-btn-menu">返回菜单 [ESC]</button>
         </div>
       </div>
@@ -161,6 +162,14 @@ $.ui.summary = {
       endlessBtn.addEventListener("click", () => this.continueEndless());
     const heroBtn = root.querySelector("#sum-btn-hero");
     if (heroBtn) heroBtn.addEventListener("click", () => this.changeHero());
+    const armoryBtn = root.querySelector("#sum-btn-armory");
+    if (armoryBtn) {
+      armoryBtn.addEventListener("click", () => {
+        if ($.audio) $.audio.play("click");
+        if ($.ui.armory) $.ui.armory._returnState = "menu";
+        $.setState("armory");
+      });
+    }
     const menuBtn = root.querySelector("#sum-btn-menu");
     if (menuBtn) menuBtn.addEventListener("click", () => this.toMenu());
   },

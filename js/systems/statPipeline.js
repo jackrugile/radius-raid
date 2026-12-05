@@ -51,6 +51,15 @@ $.statPipeline = {
     const b = hero.baseDef;
     const mod = this.createModBucket();
 
+    // 0. Armory permanent meta upgrades
+    const meta = ($.storage && $.storage.metaUpgrades) || {};
+    if (meta.startShieldBonus > 0) {
+      mod.shieldMaxAdd += meta.startShieldBonus * 10;
+    }
+    if (meta.magnetBonus > 0) {
+      mod.magnetRadiusMult *= 1 + meta.magnetBonus * 0.15;
+    }
+
     // 1. Map mutators
     if (mapDef && typeof mapDef.heroModifiers === "function") {
       mapDef.heroModifiers(mod);
