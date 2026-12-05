@@ -2,7 +2,10 @@
 Init
 ==============================================================================*/
 $.Hero = function (heroDef) {
-  const def = heroDef || $.Hero.DEFAULT_DEF;
+  const def =
+    heroDef ||
+    ($.definitions.heroes && $.definitions.heroes.vanguard) ||
+    $.Hero.DEFAULT_DEF;
   this.baseDef = def;
 
   this.x = $.ww / 2;
@@ -32,14 +35,26 @@ $.Hero = function (heroDef) {
   this.takingDamage = 0;
   this.takingDamageAudioTickMax = 8;
   this.takingDamageAudioTick = this.takingDamageAudioTickMax;
-  this.fillStyle = "#fff";
+
+  const theme = def.colorTheme || { hue: 0, saturation: 0, lightness: 100 };
+  this.colorTheme = theme;
+  this.fillStyle = `hsl(${theme.hue}, ${theme.saturation}%, ${Math.min(
+    90,
+    theme.lightness + 20
+  )}%)`;
+
   this.weapon = {
+    mode: def.weapon.mode || "projectile",
     fireRateTickMax: def.weapon.fireRateTickMax,
     fireRateTick: def.weapon.fireRateTickMax,
     spread: def.weapon.spread,
     count: def.weapon.count,
     critChance: def.weapon.critChance || 0,
     critMult: def.weapon.critMult || 1.75,
+    closeRangeBonus: def.weapon.closeRangeBonus || 0,
+    splashRadius: def.weapon.splashRadius || 0,
+    burnDps: def.weapon.burnDps || 0,
+    burnTickMax: def.weapon.burnTickMax || 0,
     bullet: {
       size: def.weapon.bullet.size,
       lineWidth: def.weapon.bullet.lineWidth,
@@ -53,6 +68,28 @@ $.Hero = function (heroDef) {
     },
     fireFlag: 0,
   };
+
+  if ($.skillSystem) {
+    $.skillSystem.initHero(this);
+  }
+
+  // Register hero passive hooks & dynamic buffs
+  if (def.passive) {
+    if (typeof def.passive.setup === "function") {
+      def.passive.setup(this);
+    }
+    if ($.hookBus && def.passive.hooks) {
+      $.hookBus.register("hero_passive_" + def.id, def.passive.hooks);
+    }
+    if (Array.isArray($.dynamicBuffs) && def.passive.dynamicBuff) {
+      $.dynamicBuffs.push(def.passive.dynamicBuff);
+    }
+    if (typeof def.passive.apply === "function") {
+      if (Array.isArray($.dynamicBuffs)) {
+        $.dynamicBuffs.push({ apply: def.passive.apply });
+      }
+    }
+  }
 
   if ($.statPipeline) {
     $.statPipeline.recompute(
@@ -69,6 +106,8 @@ $.Hero = function (heroDef) {
 
 $.Hero.DEFAULT_DEF = {
   id: "vanguard",
+  visualType: "tri_wing",
+  colorTheme: { hue: 195, saturation: 100, lightness: 62 },
   stats: {
     lifeMax: 100,
     shieldMax: 30,
@@ -82,8 +121,9 @@ $.Hero.DEFAULT_DEF = {
     invulnDuration: 12,
   },
   weapon: {
+    mode: "projectile",
     fireRateTickMax: 5,
-    spread: 0.3,
+    spread: 0.28,
     count: 1,
     critChance: 0.08,
     critMult: 1.75,
@@ -97,14 +137,15 @@ $.Hero.DEFAULT_DEF = {
       homing: 0,
       knockback: 0,
       color: {
-        hue: 0,
-        saturation: 0,
-        lightness: 100,
-        value: "hsl(0, 0%, 100%)",
+        hue: 195,
+        saturation: 100,
+        lightness: 70,
+        value: "hsl(195, 100%, 70%)",
       },
     },
   },
   skill: {
+    id: "overdrive_dash",
     cooldown: 180,
     charges: 1,
   },
@@ -155,17 +196,24 @@ $.Hero.prototype.update = function () {
     this.invulnTick = Math.max(0, this.invulnTick - $.dt);
   }
 
+  const moveVec = $.getMoveVector
+    ? $.getMoveVector()
+    : {
+        x: ($.keys.state.right ? 1 : 0) - ($.keys.state.left ? 1 : 0),
+        y: ($.keys.state.down ? 1 : 0) - ($.keys.state.up ? 1 : 0),
+      };
+
+  const wantsFire =
+    $.mouse.down ||
+    $.autoFire ||
+    ($.touchInput && ($.touchInput.rightFireDown || $.touchInput.gamepadFire));
+
   if ($.hookBus) {
     $.hookBus.emit("onTick", {
       dt: $.dt,
       hero: this,
-      isMoving: !!(
-        $.keys.state.left ||
-        $.keys.state.right ||
-        $.keys.state.up ||
-        $.keys.state.down
-      ),
-      isFiring: !!$.mouse.down,
+      isMoving: Math.abs(moveVec.x) > 0.05 || Math.abs(moveVec.y) > 0.05,
+      isFiring: !!wantsFire,
     });
   }
 
@@ -183,26 +231,20 @@ $.Hero.prototype.update = function () {
   /*==============================================================================
   Apply Forces
   ==============================================================================*/
-  if ($.keys.state.left) {
-    this.vx -= this.accel * $.dt;
+  if (moveVec.x !== 0) {
+    this.vx += moveVec.x * this.accel * $.dt;
     if (this.vx < -this.vmax) {
       this.vx = -this.vmax;
-    }
-  } else if ($.keys.state.right) {
-    this.vx += this.accel * $.dt;
-    if (this.vx > this.vmax) {
+    } else if (this.vx > this.vmax) {
       this.vx = this.vmax;
     }
   }
 
-  if ($.keys.state.up) {
-    this.vy -= this.accel * $.dt;
+  if (moveVec.y !== 0) {
+    this.vy += moveVec.y * this.accel * $.dt;
     if (this.vy < -this.vmax) {
       this.vy = -this.vmax;
-    }
-  } else if ($.keys.state.down) {
-    this.vy += this.accel * $.dt;
-    if (this.vy > this.vmax) {
+    } else if (this.vy > this.vmax) {
       this.vy = this.vmax;
     }
   }
@@ -235,21 +277,39 @@ $.Hero.prototype.update = function () {
   }
 
   /*==============================================================================
-  Update Direction
+  Update Direction & Skill Casting
   ==============================================================================*/
-  let dx = $.mouse.x - this.x;
-  let dy = $.mouse.y - this.y;
-  this.direction = Math.atan2(dy, dx);
-  if ($.mouse.down) {
+  if ($.touchInput && $.touchInput.hasAimOverride()) {
+    this.direction = $.touchInput.getAimDirection(this);
+  } else {
+    let dx = $.mouse.x - this.x;
+    let dy = $.mouse.y - this.y;
+    this.direction = Math.atan2(dy, dx);
+  }
+
+  if (wantsFire) {
     this.vx += (0 - this.vx) * (1 - Math.exp(-0.15 * $.dt));
     this.vy += (0 - this.vy) * (1 - Math.exp(-0.15 * $.dt));
+  }
+
+  // Trigger active skill via Right-Click, Space, Touch button, or Gamepad
+  const wantsSkill =
+    $.mouse.rightJustPressed ||
+    $.keys.pressed.space ||
+    ($.touchInput && $.touchInput.consumeSkillCast());
+  if (wantsSkill && $.skillSystem) {
+    $.skillSystem.cast(this);
+  }
+
+  if ($.skillSystem) {
+    $.skillSystem.update(this);
   }
 
   if (this.particleEmitterSpeedTick < this.particleEmitterSpeedTickMax) {
     this.particleEmitterSpeedTick += $.dt;
   }
 
-  if (!$.mouse.down && (Math.abs(this.vx) > 1 || Math.abs(this.vy) > 1)) {
+  if (!wantsFire && (Math.abs(this.vx) > 1 || Math.abs(this.vy) > 1)) {
     let dir = Math.atan2(this.vy, this.vx) + $.pi;
     let max = Math.max(Math.abs(this.vx), Math.abs(this.vy));
     if (this.particleEmitterSpeedTick >= this.particleEmitterSpeedTickMax) {
@@ -265,8 +325,8 @@ $.Hero.prototype.update = function () {
           maxSpeed: max * 2,
           minDirection: dir - 0.1,
           maxDirection: dir + 0.1,
-          hue: 0,
-          saturation: 0,
+          hue: this.colorTheme.hue,
+          saturation: this.colorTheme.saturation,
         })
       );
     }
@@ -278,7 +338,7 @@ $.Hero.prototype.update = function () {
   if (this.weapon.fireRateTick < this.weapon.fireRateTickMax) {
     this.weapon.fireRateTick += $.dt;
   } else {
-    if ($.mouse.down) {
+    if (wantsFire) {
       if ($.powerupTimers[2] > 0) {
         $.audio.play("shoot").rate(1 + Math.sin($.tick * 0.4) * 0.3);
       } else {
@@ -297,14 +357,15 @@ $.Hero.prototype.update = function () {
         }
       }
 
-      this.weapon.fireRateTick =
-        this.weapon.fireRateTick - this.weapon.fireRateTickMax + $.dt;
+      this.weapon.fireRateTick = Math.max(
+        0,
+        this.weapon.fireRateTick - this.weapon.fireRateTickMax + $.dt
+      );
 
       this.weapon.fireFlag = 6;
 
       let spreadStart = 0;
       let spreadStep = 0;
-
       if (this.weapon.count > 1) {
         spreadStart = -this.weapon.spread / 2;
         spreadStep = this.weapon.spread / (this.weapon.count - 1);
@@ -312,6 +373,8 @@ $.Hero.prototype.update = function () {
 
       let gunX = this.x + Math.cos(this.direction) * this.radius;
       let gunY = this.y + Math.sin(this.direction) * this.radius;
+      const perpX = -Math.sin(this.direction);
+      const perpY = Math.cos(this.direction);
 
       for (let i = 0; i < this.weapon.count; i++) {
         $.bulletsFired++;
@@ -322,62 +385,45 @@ $.Hero.prototype.update = function () {
           $.powerupTimers[4] > 0
         ) {
           let colors = [];
-          if ($.powerupTimers[2] > 0) {
-            colors.push({
-              hue: $.definitions.powerups[2].hue,
-              saturation: $.definitions.powerups[2].saturation,
-              lightness: $.definitions.powerups[2].lightness,
-              value:
-                "hsl(" +
-                $.definitions.powerups[2].hue +
-                ", " +
-                $.definitions.powerups[2].saturation +
-                "%, " +
-                $.definitions.powerups[2].lightness +
-                "%)",
-            });
-          }
-          if ($.powerupTimers[3] > 0) {
-            colors.push({
-              hue: $.definitions.powerups[3].hue,
-              saturation: $.definitions.powerups[3].saturation,
-              lightness: $.definitions.powerups[3].lightness,
-              value:
-                "hsl(" +
-                $.definitions.powerups[3].hue +
-                ", " +
-                $.definitions.powerups[3].saturation +
-                "%, " +
-                $.definitions.powerups[3].lightness +
-                "%)",
-            });
-          }
-          if ($.powerupTimers[4] > 0) {
-            colors.push({
-              hue: $.definitions.powerups[4].hue,
-              saturation: $.definitions.powerups[4].saturation,
-              lightness: $.definitions.powerups[4].lightness,
-              value:
-                "hsl(" +
-                $.definitions.powerups[4].hue +
-                ", " +
-                $.definitions.powerups[4].saturation +
-                "%, " +
-                $.definitions.powerups[4].lightness +
-                "%)",
-            });
+          for (let pi = 2; pi <= 4; pi++) {
+            if ($.powerupTimers[pi] > 0) {
+              const pdef = $.definitions.powerups[pi];
+              colors.push({
+                hue: pdef.hue,
+                saturation: pdef.saturation,
+                lightness: pdef.lightness,
+                value: `hsl(${pdef.hue}, ${pdef.saturation}%, ${pdef.lightness}%)`,
+              });
+            }
           }
           color = colors[Math.floor($.util.rand(0, colors.length))];
         }
+
         const isCrit = Math.random() < (this.weapon.critChance || 0);
         const bulletDamage =
           this.weapon.bullet.damage *
           (isCrit ? this.weapon.critMult || 1.75 : 1);
+
+        let spawnX = gunX;
+        let spawnY = gunY;
+        let shotDir = this.direction;
+
+        if (this.weapon.mode === "dual_stream" && this.weapon.count > 1) {
+          const offsetIndex = i - (this.weapon.count - 1) / 2;
+          spawnX += perpX * offsetIndex * 11;
+          spawnY += perpY * offsetIndex * 11;
+          if (this.weapon.count > 2) {
+            shotDir += offsetIndex * 0.08;
+          }
+        } else {
+          shotDir += spreadStart + i * spreadStep;
+        }
+
         const bullet = new $.Bullet({
-          x: gunX,
-          y: gunY,
+          x: spawnX,
+          y: spawnY,
           speed: this.weapon.bullet.speed,
-          direction: this.direction + spreadStart + i * spreadStep,
+          direction: shotDir,
           damage: bulletDamage,
           isCrit: isCrit,
           sourceId: "primary_weapon",
@@ -391,6 +437,10 @@ $.Hero.prototype.update = function () {
           bounces: this.weapon.bullet.bounces,
           homing: this.weapon.bullet.homing,
           knockback: this.weapon.bullet.knockback,
+          closeRangeBonus: this.weapon.closeRangeBonus,
+          splashRadius: this.weapon.splashRadius,
+          burnDps: this.weapon.burnDps,
+          burnTickMax: this.weapon.burnTickMax,
         });
         if ($.hookBus) {
           $.hookBus.emit("onBulletSpawn", { bullet: bullet, hero: this });
@@ -476,11 +526,178 @@ $.Hero.prototype.update = function () {
 };
 
 /*==============================================================================
+Shared Geometric Renderer (Usable in Gameplay & Hero Select Preview)
+==============================================================================*/
+$.Hero.renderShape = function (ctx, opts) {
+  const visualType = opts.visualType || "tri_wing";
+  const x = opts.x;
+  const y = opts.y;
+  const radius = opts.radius || 10;
+  const dir = opts.direction || 0;
+  const fillStyle = opts.fillStyle || "#fff";
+  const theme = opts.colorTheme || { hue: 195, saturation: 100, lightness: 62 };
+  const tick = opts.tick || 0;
+  const steadyAim = !!opts.steadyAim;
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  $.util.fillCircle(
+    ctx,
+    x,
+    y,
+    radius * 1.9,
+    `hsla(${theme.hue}, ${theme.saturation}%, ${theme.lightness}%, 0.14)`
+  );
+  ctx.restore();
+
+  if (visualType === "hex_bastion") {
+    // Heavy hexagonal hull + side armor plates
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(dir);
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i * $.tau) / 6;
+      const px = Math.cos(a) * radius * 1.15;
+      const py = Math.sin(a) * radius * 1.15;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = `hsla(${theme.hue}, ${theme.saturation}%, 30%, 0.75)`;
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = fillStyle;
+    ctx.stroke();
+
+    // Twin cannon shoulder plates
+    ctx.fillStyle = fillStyle;
+    ctx.fillRect(0, -radius * 1.05, radius * 0.9, 4);
+    ctx.fillRect(0, radius * 1.05 - 4, radius * 0.9, 4);
+    ctx.restore();
+    $.util.fillCircle(ctx, x, y, radius * 0.45, "#fff");
+    return;
+  }
+
+  if (visualType === "rail_needle") {
+    if (steadyAim) {
+      ctx.save();
+      ctx.strokeStyle = `hsla(${theme.hue}, 100%, 75%, 0.35)`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(dir) * 260, y + Math.sin(dir) * 260);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(dir);
+    // Needle diamond body
+    ctx.beginPath();
+    ctx.moveTo(radius * 2.0, 0);
+    ctx.lineTo(-radius * 0.7, -radius * 0.85);
+    ctx.lineTo(-radius * 1.1, 0);
+    ctx.lineTo(-radius * 0.7, radius * 0.85);
+    ctx.closePath();
+    ctx.fillStyle = `hsla(${theme.hue}, ${theme.saturation}%, 35%, 0.85)`;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = fillStyle;
+    ctx.stroke();
+    // Twin rail conductors
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(-radius * 0.2, -radius * 0.5, radius * 1.7, 2);
+    ctx.fillRect(-radius * 0.2, radius * 0.5 - 2, radius * 1.7, 2);
+    ctx.restore();
+    return;
+  }
+
+  if (visualType === "prism_tri") {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(dir);
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const a = (i * $.tau) / 3;
+      const px = Math.cos(a) * radius * 1.35;
+      const py = Math.sin(a) * radius * 1.35;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = `hsla(${theme.hue}, ${theme.saturation}%, 35%, 0.75)`;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = fillStyle;
+    ctx.stroke();
+    ctx.restore();
+
+    // 3 orbiting prism satellites
+    for (let i = 0; i < 3; i++) {
+      const sa = tick * 0.08 + (i * $.tau) / 3;
+      const sx = x + Math.cos(sa) * (radius + 6);
+      const sy = y + Math.sin(sa) * (radius + 6);
+      $.util.fillCircle(ctx, sx, sy, 2.6, "#fff");
+    }
+    $.util.fillCircle(ctx, x, y, 3.5, fillStyle);
+    return;
+  }
+
+  if (visualType === "twin_inferno") {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(dir);
+    // Swept twin-blade wings
+    ctx.fillStyle = fillStyle;
+    ctx.beginPath();
+    ctx.moveTo(radius * 1.5, -radius * 0.35);
+    ctx.lineTo(-radius * 1.1, -radius * 1.15);
+    ctx.lineTo(-radius * 0.5, -radius * 0.25);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(radius * 1.5, radius * 0.35);
+    ctx.lineTo(-radius * 1.1, radius * 1.15);
+    ctx.lineTo(-radius * 0.5, radius * 0.25);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+    $.util.fillCircle(
+      ctx,
+      x,
+      y,
+      radius * 0.55,
+      `hsl(${theme.hue}, 100%, ${65 + Math.sin(tick * 0.3) * 15}%)`
+    );
+    return;
+  }
+
+  // Default tri_wing (Vanguard classic)
+  for (let i = 0; i < 3; i++) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(dir - $.pi / 4 + (i * $.tau) / 3);
+    ctx.fillStyle = fillStyle;
+    ctx.fillRect(0, 0, radius, radius);
+    ctx.restore();
+  }
+  $.util.fillCircle(ctx, x, y, radius - 3, fillStyle);
+};
+
+/*==============================================================================
 Render
 ==============================================================================*/
 $.Hero.prototype.render = function () {
   if (this.life > 0) {
     let fillStyle = this.fillStyle;
+    const isFiring =
+      $.mouse.down ||
+      $.autoFire ||
+      ($.touchInput && ($.touchInput.rightFireDown || $.touchInput.gamepadFire));
 
     if (this.takingDamage) {
       fillStyle = "hsla(0, 0%, " + $.util.rand(0, 100) + "%, 1)";
@@ -496,37 +713,23 @@ $.Hero.prototype.render = function () {
         fillStyle =
           "hsla(" + $.tick * 30 + ", 100%, " + $.util.rand(50, 80) + "%, 1)";
       } else {
-        fillStyle =
-          "hsla(" +
-          $.util.rand(0, 360) +
-          ", 100%, " +
-          $.util.rand(20, 80) +
-          "%, 1)";
+        fillStyle = `hsla(${this.colorTheme.hue}, ${
+          this.colorTheme.saturation
+        }%, ${$.util.rand(55, 88)}%, 1)`;
       }
     }
 
-    $.ctxmg.save();
-    $.ctxmg.translate(this.x, this.y);
-    $.ctxmg.rotate(this.direction - $.pi / 4);
-    $.ctxmg.fillStyle = fillStyle;
-    $.ctxmg.fillRect(0, 0, this.radius, this.radius);
-    $.ctxmg.restore();
-
-    $.ctxmg.save();
-    $.ctxmg.translate(this.x, this.y);
-    $.ctxmg.rotate(this.direction - $.pi / 4 + $.tau / 3);
-    $.ctxmg.fillStyle = fillStyle;
-    $.ctxmg.fillRect(0, 0, this.radius, this.radius);
-    $.ctxmg.restore();
-
-    $.ctxmg.save();
-    $.ctxmg.translate(this.x, this.y);
-    $.ctxmg.rotate(this.direction - $.pi / 4 - $.tau / 3);
-    $.ctxmg.fillStyle = fillStyle;
-    $.ctxmg.fillRect(0, 0, this.radius, this.radius);
-    $.ctxmg.restore();
-
-    $.util.fillCircle($.ctxmg, this.x, this.y, this.radius - 3, fillStyle);
+    $.Hero.renderShape($.ctxmg, {
+      visualType: this.baseDef.visualType,
+      x: this.x,
+      y: this.y,
+      radius: this.radius,
+      direction: this.direction,
+      fillStyle: fillStyle,
+      colorTheme: this.colorTheme,
+      tick: $.tick,
+      steadyAim: this._steadyAimActive,
+    });
 
     if (this.shield > 0 && this.shieldMax > 0) {
       const shieldAlpha = 0.25 + 0.55 * (this.shield / this.shieldMax);
@@ -540,7 +743,7 @@ $.Hero.prototype.render = function () {
       );
     }
 
-    if ($.mouse.down) {
+    if (isFiring) {
       let sinMult = $.powerupTimers[2] > 0 ? 0.8 : 0.2;
       let spread = $.powerupTimers[3] > 0 ? $.pi / 6 : $.pi / 12;
       let radiusMult = $.powerupTimers[4] > 0 ? 3 : 2;

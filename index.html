@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html>
   <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Radius Raid</title>
     <meta
       name="description"
@@ -22,6 +24,7 @@
         height: 100vh;
         justify-content: center;
         overflow: hidden;
+        touch-action: none;
       }
 
       #wrap {
@@ -29,6 +32,7 @@
         opacity: 0;
         position: relative;
         transition: opacity 1000ms;
+        touch-action: none;
       }
 
       .loaded #wrap {
@@ -76,9 +80,14 @@
     <script src="js/ease.js?v=1"></script>
     <script src="js/storage.js?v=1"></script>
     <script src="js/definitions.js?v=1"></script>
+    <script src="js/data/heroes.js?v=1"></script>
     <script src="js/systems/hookBus.js?v=1"></script>
     <script src="js/systems/statPipeline.js?v=1"></script>
+    <script src="js/systems/skillSystem.js?v=1"></script>
+    <script src="js/systems/touchInput.js?v=1"></script>
+    <script src="js/ui/charts.js?v=1"></script>
     <script src="js/ui/overlay.js?v=1"></script>
+    <script src="js/ui/heroSelectUI.js?v=1"></script>
     <script src="js/audio.js?v=1"></script>
     <script src="js/text.js?v=1"></script>
     <script src="js/hero.js?v=1"></script>

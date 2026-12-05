@@ -14,10 +14,15 @@ $.init = function () {
   $.ctxbg3 = $.cbg3.getContext("2d");
   $.ctxbg4 = $.cbg4.getContext("2d");
   $.ctxmg = $.cmg.getContext("2d");
-  $.cw = 800;
+  const winAspect =
+    window.innerWidth / Math.max(1, window.innerHeight);
+  $.cw =
+    winAspect > 1.38
+      ? Math.min(1066, Math.max(800, Math.round(600 * winAspect)))
+      : 800;
   $.ch = 600;
-  $.cmg.width = 800;
-  $.cmg.height = 600;
+  $.cmg.width = $.cw;
+  $.cmg.height = $.ch;
   $.cratio = $.cw / $.ch;
   // $.wrap.style.width = $.cw + "px";
   // $.wrap.style.height = $.ch + "px";
@@ -51,7 +56,15 @@ $.init = function () {
       m: 0,
       p: 0,
       f: 0,
+      q: 0,
+      space: 0,
+      enter: 0,
       esc: 0,
+      k1: 0,
+      k2: 0,
+      k3: 0,
+      k4: 0,
+      k5: 0,
     },
     pressed: {
       up: 0,
@@ -61,7 +74,15 @@ $.init = function () {
       m: 0,
       p: 0,
       f: 0,
+      q: 0,
+      space: 0,
+      enter: 0,
       esc: 0,
+      k1: 0,
+      k2: 0,
+      k3: 0,
+      k4: 0,
+      k5: 0,
     },
   };
   $.okeys = {};
@@ -119,6 +140,13 @@ $.init = function () {
   $.currentMap = null;
   $.activeAffixes = [];
   $.dynamicBuffs = [];
+  $.selectedHeroId =
+    ($.storage && $.storage.lastSelectedHero) || "vanguard";
+  $.autoFire = !!(
+    $.storage &&
+    $.storage.settings &&
+    $.storage.settings.autoFireDefault
+  );
 
   $.edgeSize = 50;
 
@@ -178,6 +206,9 @@ $.reset = function () {
   if ($.hookBus) {
     $.hookBus.clear();
   }
+  if ($.touchInput) {
+    $.touchInput.reset();
+  }
 
   $.level = {
     current: 0,
@@ -207,7 +238,10 @@ $.reset = function () {
   $.powerupsCollected = 0;
   $.score = 0;
 
-  $.hero = new $.Hero();
+  const heroDef =
+    ($.definitions.heroes && $.definitions.heroes[$.selectedHeroId]) ||
+    $.Hero.DEFAULT_DEF;
+  $.hero = new $.Hero(heroDef);
 
   $.levelPops.push(
     new $.LevelPop({
@@ -381,7 +415,7 @@ $.renderInterface = function () {
       ctx: $.ctxmg,
       x: $.cw / 2 - 10,
       y: $.ch - 20,
-      text: "MOVE\nAIM/FIRE\nPAUSE\nMUTE",
+      text: "MOVE\nAIM/FIRE\nSKILL\nAUTO-FIRE\nPAUSE\nMUTE",
       hspacing: 1,
       vspacing: 17,
       halign: "right",
@@ -412,7 +446,7 @@ $.renderInterface = function () {
       ctx: $.ctxmg,
       x: $.cw / 2 + 10,
       y: $.ch - 20,
-      text: "WASD/ARROWS\nMOUSE\nP/ESC\nM",
+      text: "WASD/ARROWS\nMOUSE\nRMB/SPACE\nQ\nP/ESC\nM",
       hspacing: 1,
       vspacing: 17,
       halign: "left",
@@ -692,6 +726,106 @@ $.renderInterface = function () {
   $.ctxmg.fill();
 };
 
+$.renderSkillHud = function () {
+  if (!$.hero || !$.hero.baseDef || !$.hero.baseDef.skill) {
+    return;
+  }
+
+  const skill = $.hero.baseDef.skill;
+  const theme = $.hero.colorTheme || { hue: 195, saturation: 100, lightness: 62 };
+  const boxW = 152;
+  const boxH = 44;
+  const bx = $.cw - boxW - 20;
+  const by = $.ch - boxH - 20;
+
+  // Auto-fire status pill above skill widget
+  $.ctxmg.fillStyle = $.autoFire
+    ? "hsla(155, 80%, 20%, 0.78)"
+    : "hsla(0, 0%, 8%, 0.75)";
+  $.ctxmg.fillRect(bx, by - 22, boxW, 16);
+  $.ctxmg.strokeStyle = $.autoFire
+    ? "hsla(155, 100%, 60%, 0.8)"
+    : "hsla(0, 0%, 100%, 0.2)";
+  $.ctxmg.strokeRect(bx + 0.5, by - 21.5, boxW - 1, 15);
+  $.ctxmg.beginPath();
+  $.text({
+    ctx: $.ctxmg,
+    x: bx + boxW / 2,
+    y: by - 14,
+    text: "[Q] AUTO:" + ($.autoFire ? "ON" : "OFF"),
+    hspacing: 1,
+    vspacing: 0,
+    halign: "center",
+    valign: "center",
+    scale: 1,
+    snap: 1,
+    render: 1,
+  });
+  $.ctxmg.fillStyle = $.autoFire ? "hsl(155, 100%, 75%)" : "hsla(0, 0%, 100%, 0.65)";
+  $.ctxmg.fill();
+
+  // Skill box background
+  $.ctxmg.fillStyle = "hsla(0, 0%, 0%, 0.82)";
+  $.ctxmg.fillRect(bx, by, boxW, boxH);
+
+  const ready = $.hero.skillCharges > 0;
+  const cdRatio =
+    $.hero.skillCharges >= $.hero.skillMaxCharges
+      ? 1
+      : Math.max(0, Math.min(1, $.hero.skillCooldown / $.hero.skillMaxCooldown));
+
+  // Cooldown fill bar at bottom of skill box
+  $.ctxmg.fillStyle = "hsla(0, 0%, 100%, 0.14)";
+  $.ctxmg.fillRect(bx + 6, by + boxH - 9, boxW - 12, 4);
+  $.ctxmg.fillStyle = ready
+    ? `hsl(${theme.hue}, ${theme.saturation}%, ${theme.lightness}%)`
+    : "hsla(0, 0%, 70%, 0.55)";
+  $.ctxmg.fillRect(bx + 6, by + boxH - 9, (boxW - 12) * cdRatio, 4);
+
+  $.ctxmg.strokeStyle = ready
+    ? `hsla(${theme.hue}, ${theme.saturation}%, ${theme.lightness}%, 0.85)`
+    : "hsla(0, 0%, 100%, 0.25)";
+  $.ctxmg.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
+
+  $.ctxmg.beginPath();
+  $.text({
+    ctx: $.ctxmg,
+    x: bx + 8,
+    y: by + 8,
+    text: skill.enName || "SKILL",
+    hspacing: 1,
+    vspacing: 0,
+    halign: "left",
+    valign: "top",
+    scale: 1,
+    snap: 1,
+    render: 1,
+  });
+  $.ctxmg.fillStyle = ready ? "#fff" : "hsla(0, 0%, 100%, 0.55)";
+  $.ctxmg.fill();
+
+  $.ctxmg.beginPath();
+  $.text({
+    ctx: $.ctxmg,
+    x: bx + 8,
+    y: by + 20,
+    text: ready
+      ? `READY [SPACE] ${$.hero.skillCharges}/${$.hero.skillMaxCharges}`
+      : `CD ${((($.hero.skillMaxCooldown - $.hero.skillCooldown) / 60)).toFixed(1)}S`,
+    hspacing: 1,
+    vspacing: 0,
+    halign: "left",
+    valign: "top",
+    scale: 1,
+    snap: 1,
+    render: 1,
+  });
+  $.ctxmg.fillStyle = ready
+    ? `hsl(${theme.hue}, ${theme.saturation}%, 78%)`
+    : "hsla(0, 0%, 100%, 0.45)";
+  $.ctxmg.fill();
+};
+
 $.renderMinimap = function () {
   $.ctxmg.fillStyle = $.minimap.color;
   $.ctxmg.fillRect($.minimap.x, $.minimap.y, $.minimap.width, $.minimap.height);
@@ -875,6 +1009,18 @@ $.keydowncb = function (e) {
   if (e === 27) {
     $.keys.state.esc = 1;
   }
+  if (e === 32) {
+    $.keys.state.space = 1;
+  }
+  if (e === 81) {
+    $.keys.state.q = 1;
+  }
+  if (e === 13) {
+    $.keys.state.enter = 1;
+  }
+  if (e >= 49 && e <= 53) {
+    $.keys.state["k" + (e - 48)] = 1;
+  }
 };
 
 $.keyupcb = function (e) {
@@ -903,6 +1049,18 @@ $.keyupcb = function (e) {
   if (e === 27) {
     $.keys.state.esc = 0;
   }
+  if (e === 32) {
+    $.keys.state.space = 0;
+  }
+  if (e === 81) {
+    $.keys.state.q = 0;
+  }
+  if (e === 13) {
+    $.keys.state.enter = 0;
+  }
+  if (e >= 49 && e <= 53) {
+    $.keys.state["k" + (e - 48)] = 0;
+  }
 };
 
 $.resizecb = function (e) {
@@ -914,7 +1072,8 @@ $.resizecb = function (e) {
   } else {
     $.gameScale = winWidth / $.cw;
   }
-  $.gameScale = $.shouldScale ? $.gameScale : 1;
+  const mustFit = winWidth < $.cw || winHeight < $.ch;
+  $.gameScale = $.shouldScale || mustFit ? $.gameScale : 1;
   $.wrap.style.transform = `scale(${$.gameScale})`;
 
   window.setTimeout(() => {
@@ -928,12 +1087,14 @@ $.resizecb = function (e) {
 
 $.blurcb = function () {
   if ($.state == "play") {
-    $.keys.state.up = 0;
-    $.keys.state.right = 0;
-    $.keys.state.down = 0;
-    $.keys.state.left = 0;
+    for (let k in $.keys.state) {
+      $.keys.state[k] = 0;
+    }
     $.mouse.down = 0;
     $.mouse.rightDown = 0;
+    if ($.touchInput) {
+      $.touchInput.reset();
+    }
     $.setState("pause");
   }
 };
@@ -961,6 +1122,9 @@ $.bindEvents = function () {
   window.addEventListener("focus", $.focuscb);
   document.addEventListener("visibilitychange", $.visibilitychangecb);
   window.addEventListener("contextmenu", $.contextmenucb);
+  if ($.touchInput) {
+    $.touchInput.bind($.cmg);
+  }
 };
 
 /*==============================================================================
@@ -1158,6 +1322,9 @@ $.setState = function (state) {
   $.mouse._pendingRightClick = 0;
   $.mouse.down = 0;
   $.mouse.rightDown = 0;
+  if ($.ui && $.ui.heroSelect && state !== "hero_select") {
+    $.ui.heroSelect.close();
+  }
   if ($.ui && $.ui.overlay && state !== "hero_select" && state !== "map_select" && state !== "affix_draft" && state !== "codex" && state !== "armory") {
     $.ui.overlay.hide();
   }
@@ -1178,9 +1345,7 @@ $.setState = function (state) {
       scale: 3,
       title: "PLAY",
       action: function () {
-        $.reset();
-        $.audio.play("levelup");
-        $.setState("play");
+        $.setState("hero_select");
       },
     });
     $.buttons.push(playButton);
@@ -1210,6 +1375,13 @@ $.setState = function (state) {
       },
     });
     $.buttons.push(creditsButton);
+  }
+
+  if (state == "hero_select") {
+    $.mouse.down = 0;
+    if ($.ui && $.ui.heroSelect) {
+      $.ui.heroSelect.open();
+    }
   }
 
   if (state == "stats") {
@@ -1284,6 +1456,9 @@ $.setState = function (state) {
   if (state == "pause") {
     $.pauseClock();
     $.mouse.down = 0;
+    if ($.touchInput) {
+      $.touchInput.reset();
+    }
     $.screenshot = $.ctxmg.getImageData(0, 0, $.cw, $.ch);
     let resumeButton = new $.Button({
       x: $.cw / 2 + 1,
@@ -1330,10 +1505,10 @@ $.setState = function (state) {
     $.screenshot = $.ctxmg.getImageData(0, 0, $.cw, $.ch);
     let resumeButton = new $.Button({
       x: $.cw / 2 + 1,
-      y: 426,
+      y: 410,
       lockedWidth: 299,
-      lockedHeight: 49,
-      scale: 3,
+      lockedHeight: 40,
+      scale: 2,
       title: "PLAY AGAIN",
       action: function () {
         $.reset();
@@ -1343,12 +1518,25 @@ $.setState = function (state) {
     });
     $.buttons.push(resumeButton);
 
+    let heroesButton = new $.Button({
+      x: $.cw / 2 + 1,
+      y: resumeButton.ey + 34,
+      lockedWidth: 299,
+      lockedHeight: 40,
+      scale: 2,
+      title: "CHANGE HERO",
+      action: function () {
+        $.setState("hero_select");
+      },
+    });
+    $.buttons.push(heroesButton);
+
     let menuButton = new $.Button({
       x: $.cw / 2 + 1,
-      y: resumeButton.ey + 25,
+      y: heroesButton.ey + 34,
       lockedWidth: 299,
-      lockedHeight: 49,
-      scale: 3,
+      lockedHeight: 40,
+      scale: 2,
       title: "MENU",
       action: function () {
         $.setState("menu");
@@ -1431,6 +1619,33 @@ $.setupStates = function () {
     });
     $.ctxmg.fillStyle = "#fff";
     $.ctxmg.fill();
+  };
+
+  $.states["hero_select"] = function () {
+    $.clearScreen();
+    $.updateScreen();
+
+    const order = $.definitions.heroOrder || [];
+    for (let idx = 0; idx < order.length; idx++) {
+      if ($.keys.pressed["k" + (idx + 1)] && $.ui && $.ui.heroSelect) {
+        $.ui.heroSelect.selectHero(order[idx]);
+      }
+    }
+    if ($.keys.pressed.up && $.ui && $.ui.heroSelect && order.length > 0) {
+      const curIdx = order.indexOf($.ui.heroSelect._selectedId);
+      const nextIdx = (curIdx - 1 + order.length) % order.length;
+      $.ui.heroSelect.selectHero(order[nextIdx]);
+    } else if ($.keys.pressed.down && $.ui && $.ui.heroSelect && order.length > 0) {
+      const curIdx = order.indexOf($.ui.heroSelect._selectedId);
+      const nextIdx = (curIdx + 1) % order.length;
+      $.ui.heroSelect.selectHero(order[nextIdx]);
+    }
+    if ($.keys.pressed.enter && $.ui && $.ui.heroSelect) {
+      $.ui.heroSelect.deploy();
+    }
+    if ($.keys.pressed.esc) {
+      $.setState("menu");
+    }
   };
 
   $.states["stats"] = function () {
@@ -1569,6 +1784,17 @@ $.setupStates = function () {
   };
 
   $.states["play"] = function () {
+    if ($.touchInput) {
+      $.touchInput.pollGamepad();
+    }
+    if ($.keys.pressed.q) {
+      $.autoFire = !$.autoFire;
+      if ($.storage && $.storage.settings) {
+        $.storage.settings.autoFireDefault = $.autoFire;
+        $.updateStorage();
+      }
+    }
+
     $.updateDelta();
     $.updateScreen();
     $.updateLevel();
@@ -1651,6 +1877,9 @@ $.setupStates = function () {
     while (i--) {
       $.bullets[i].render(i);
     }
+    if ($.skillSystem) {
+      $.skillSystem.render($.hero);
+    }
     $.hero.render();
 
     $.ctxmg.restore();
@@ -1660,6 +1889,10 @@ $.setupStates = function () {
     }
     $.renderInterface();
     $.renderMinimap();
+    $.renderSkillHud();
+    if ($.touchInput) {
+      $.touchInput.render($.ctxmg);
+    }
 
     // handle gameover
     if ($.hero.life <= 0) {

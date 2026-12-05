@@ -31,6 +31,42 @@ Update
 ==============================================================================*/
 $.Bullet.prototype.update = function (i) {
   /*==============================================================================
+  Homing Steering
+  ==============================================================================*/
+  if (this.homing > 0 && $.enemies.length > 0) {
+    let bestEnemy = null;
+    let bestDistSq = 320 * 320;
+    for (let k = 0; k < $.enemies.length; k++) {
+      const e = $.enemies[k];
+      if (this.enemiesHit.indexOf(e.index) !== -1) {
+        continue;
+      }
+      const dx = e.x - this.x;
+      const dy = e.y - this.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestEnemy = e;
+      }
+    }
+    if (bestEnemy) {
+      const targetAngle = Math.atan2(
+        bestEnemy.y - this.y,
+        bestEnemy.x - this.x
+      );
+      let diff = targetAngle - this.direction;
+      while (diff > $.pi) diff -= $.tau;
+      while (diff < -$.pi) diff += $.tau;
+      const maxTurn = this.homing * $.dt;
+      if (Math.abs(diff) <= maxTurn) {
+        this.direction = targetAngle;
+      } else {
+        this.direction += (diff > 0 ? 1 : -1) * maxTurn;
+      }
+    }
+  }
+
+  /*==============================================================================
   Apply Forces
   ==============================================================================*/
   this.vx = Math.cos(this.direction) * this.speed * $.dt;
@@ -47,6 +83,8 @@ $.Bullet.prototype.update = function (i) {
   /*==============================================================================
   Check Collisions
   ==============================================================================*/
+  const pendingSplashes = [];
+  let destroyed = false;
   let ei = $.enemies.length;
   while (ei--) {
     let enemy = $.enemies[ei];
@@ -63,62 +101,127 @@ $.Bullet.prototype.update = function (i) {
         enemy.radius + collisionBuffer;
     }
 
-    if (collision) {
-      if (this.enemiesHit.indexOf(enemy.index) == -1) {
-        this.enemiesHit.push(enemy.index);
-        const hitCtx = $.hookBus
-          ? $.hookBus.emit("onBulletHit", {
-              bullet: this,
-              enemy: enemy,
-              damage: this.damage,
-              isCrit: !!this.isCrit,
-            })
-          : { damage: this.damage };
-        const finalDamage = hitCtx ? hitCtx.damage : this.damage;
-        enemy.receiveDamage(
-          ei,
-          finalDamage,
-          this.sourceId || "primary_weapon",
-          { isCrit: !!this.isCrit, bullet: this }
-        );
+    if (collision && this.enemiesHit.indexOf(enemy.index) === -1) {
+      this.enemiesHit.push(enemy.index);
 
-        if (this.inView) {
-          let dx = this.x - enemy.x;
-          let dy = this.y - enemy.y;
-          let angle = Math.atan2(dy, dx);
-          let explosionRadius = 1 + $.util.rand(1, 5);
-          let explosionX =
-            enemy.x + Math.cos(angle) * (enemy.radius + explosionRadius);
-          let explosionY =
-            enemy.y + Math.sin(angle) * (enemy.radius + explosionRadius);
-
-          $.explosions.push(
-            new $.Explosion({
-              x: explosionX,
-              y: explosionY,
-              vx: enemy.vx,
-              vy: enemy.vy,
-              radius: explosionRadius,
-              hue: this.hue,
-              saturation: this.saturation,
-              noAudio: true,
-              tickMax: 20,
-            })
-          );
-        }
-
-        if (this.enemiesHit.length > (this.piercing || 0)) {
-          $.bullets.splice(i, 1);
-          return;
+      let dmg = this.damage;
+      if (this.closeRangeBonus && $.hero) {
+        const heroDist = $.util.distance($.hero.x, $.hero.y, enemy.x, enemy.y);
+        if (heroDist <= 140 + enemy.radius) {
+          dmg *= this.closeRangeBonus;
         }
       }
+
+      const hitCtx = $.hookBus
+        ? $.hookBus.emit("onBulletHit", {
+            bullet: this,
+            enemy: enemy,
+            damage: dmg,
+            isCrit: !!this.isCrit,
+          })
+        : { damage: dmg };
+      const finalDamage = hitCtx ? hitCtx.damage : dmg;
+
+      // Apply knockback & burn before potentially killing enemy
+      if (this.knockback > 0) {
+        const massScale = Math.min(1, 20 / Math.max(12, enemy.radius));
+        enemy.x += Math.cos(this.direction) * this.knockback * massScale * 2.2;
+        enemy.y += Math.sin(this.direction) * this.knockback * massScale * 2.2;
+      }
+      if (this.burnDps > 0) {
+        enemy.burnDps = Math.max(enemy.burnDps || 0, this.burnDps);
+        enemy.burnTick = Math.max(enemy.burnTick || 0, this.burnTickMax || 120);
+      }
+      if (this.splashRadius > 0) {
+        pendingSplashes.push({
+          x: enemy.x,
+          y: enemy.y,
+          radius: this.splashRadius,
+          dmg: finalDamage * 0.4,
+          skipIndex: enemy.index,
+        });
+      }
+
+      enemy.receiveDamage(
+        ei,
+        finalDamage,
+        this.sourceId || "primary_weapon",
+        { isCrit: !!this.isCrit, bullet: this }
+      );
+
+      if (this.inView) {
+        let dx = this.x - enemy.x;
+        let dy = this.y - enemy.y;
+        let angle = Math.atan2(dy, dx);
+        let explosionRadius = 1 + $.util.rand(1, 5);
+        let explosionX =
+          enemy.x + Math.cos(angle) * (enemy.radius + explosionRadius);
+        let explosionY =
+          enemy.y + Math.sin(angle) * (enemy.radius + explosionRadius);
+
+        $.explosions.push(
+          new $.Explosion({
+            x: explosionX,
+            y: explosionY,
+            vx: enemy.vx,
+            vy: enemy.vy,
+            radius: explosionRadius,
+            hue: this.hue,
+            saturation: this.saturation,
+            noAudio: true,
+            tickMax: 20,
+          })
+        );
+      }
+
+      if (this.enemiesHit.length > (this.piercing || 0)) {
+        destroyed = true;
+        break;
+      }
     }
+  }
+
+  // Resolve deferred splash hits safely outside primary loop
+  for (let s = 0; s < pendingSplashes.length; s++) {
+    const sp = pendingSplashes[s];
+    let si = $.enemies.length;
+    while (si--) {
+      const other = $.enemies[si];
+      if (other.index === sp.skipIndex) {
+        continue;
+      }
+      if (
+        $.util.distance(sp.x, sp.y, other.x, other.y) <=
+        sp.radius + other.radius
+      ) {
+        other.receiveDamage(si, sp.dmg, this.sourceId || "primary_weapon", {
+          noAudio: true,
+        });
+      }
+    }
+    if (this.inView) {
+      $.explosions.push(
+        new $.Explosion({
+          x: sp.x,
+          y: sp.y,
+          radius: sp.radius * 0.6,
+          hue: this.hue,
+          saturation: this.saturation,
+          noAudio: true,
+          tickMax: 12,
+        })
+      );
+    }
+  }
+
+  if (destroyed) {
+    $.bullets.splice(i, 1);
+    return;
   }
 
   /*==============================================================================
   Lock Bounds
   ==============================================================================*/
-
   if (
     !$.util.pointInRect(
       this.x,
@@ -192,6 +295,7 @@ $.Bullet.prototype.update = function (i) {
       );
     }
     $.bullets.splice(i, 1);
+    return;
   }
 
   /*==============================================================================
@@ -211,11 +315,21 @@ Render
 ==============================================================================*/
 $.Bullet.prototype.render = function (i) {
   if (this.inView) {
+    $.ctxmg.save();
+    $.ctxmg.globalCompositeOperation = "lighter";
+    $.ctxmg.beginPath();
+    $.ctxmg.moveTo(this.x, this.y);
+    $.ctxmg.lineTo(this.ex, this.ey);
+    $.ctxmg.lineWidth = this.lineWidth * 2.4;
+    $.ctxmg.strokeStyle = `hsla(${this.hue}, ${this.saturation}%, ${this.lightness}%, 0.35)`;
+    $.ctxmg.stroke();
+    $.ctxmg.restore();
+
     $.ctxmg.beginPath();
     $.ctxmg.moveTo(this.x, this.y);
     $.ctxmg.lineTo(this.ex, this.ey);
     $.ctxmg.lineWidth = this.lineWidth;
-    $.ctxmg.strokeStyle = this.strokeStyle;
+    $.ctxmg.strokeStyle = this.isCrit ? "#fff" : this.strokeStyle;
     $.ctxmg.stroke();
   }
 };

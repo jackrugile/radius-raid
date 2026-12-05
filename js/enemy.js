@@ -19,6 +19,9 @@ $.Enemy = function (opt) {
   // set same for all objects
   this.index = $.indexGlobal++;
   this.inView = this.hitFlag = this.vx = this.vy = 0;
+  this.burnTick = 0;
+  this.burnDps = 0;
+  this.stasisSlowTick = 0;
   this.lifeMax = opt.life;
   this.fillStyle =
     "hsla(" +
@@ -62,10 +65,27 @@ $.Enemy.prototype.update = function (i) {
   this.behavior();
 
   /*==============================================================================
-  Apply Forces
+  Apply Forces & Status Effects
   ==============================================================================*/
-  this.x += this.vx * $.dt;
-  this.y += this.vy * $.dt;
+  let moveMult = 1;
+  if (this.stasisSlowTick > 0) {
+    this.stasisSlowTick = Math.max(0, this.stasisSlowTick - $.dt);
+    moveMult *= 0.5;
+  }
+
+  this.x += this.vx * $.dt * moveMult;
+  this.y += this.vy * $.dt * moveMult;
+
+  if (this.burnTick > 0 && this.burnDps > 0) {
+    this.burnTick = Math.max(0, this.burnTick - $.dt);
+    this.receiveDamage(i, (this.burnDps / 60) * $.dt, "burn_dot", {
+      noAudio: true,
+      noHitFlash: true,
+    });
+    if (this.life <= 0) {
+      return;
+    }
+  }
 
   /*==============================================================================
   Lock Bounds
@@ -100,11 +120,15 @@ $.Enemy.prototype.update = function (i) {
 Receive Damage
 ==============================================================================*/
 $.Enemy.prototype.receiveDamage = function (i, val, sourceId, hitMeta) {
-  if (this.inView) {
+  const noAudio = hitMeta && hitMeta.noAudio;
+  const noHitFlash = hitMeta && hitMeta.noHitFlash;
+  if (this.inView && !noAudio) {
     $.audio.play("hit").rate($.util.rand(0.7, 1.3));
   }
   this.life -= val;
-  this.hitFlag = 10;
+  if (!noHitFlash) {
+    this.hitFlag = 10;
+  }
   if (this.life <= 0) {
     if (this.inView) {
       $.explosions.push(
@@ -222,13 +246,23 @@ $.Enemy.prototype.render = function (i) {
     $.ctxmg.arc(this.x, this.y, this.radius - 0.5, mod, mod + $.pi / 2);
     $.ctxmg.stroke();
 
-    if ($.slow) {
+    if ($.slow || this.stasisSlowTick > 0) {
       $.util.fillCircle(
         $.ctxmg,
         this.x,
         this.y,
         this.radius,
         "hsla(170, 100%, 50%, 0.25)"
+      );
+    }
+    if (this.burnTick > 0) {
+      $.util.strokeCircle(
+        $.ctxmg,
+        this.x,
+        this.y,
+        this.radius + 2,
+        "hsla(16, 100%, 60%, 0.7)",
+        1.5
       );
     }
     if (this.hitFlag > 0) {
